@@ -1,0 +1,221 @@
+// Node test runner for the CFU Calculator's pure calculation code.
+// Run with: node tests/run.mjs
+//
+// This loads the actual code out of index.html (see tests/lib.mjs) so the
+// tests exercise the shipped arithmetic, not a reimplementation of it.
+// Expected values are hand-computed and shown as arithmetic in comments —
+// per the audit, "the arithmetic is the whole product". Ported from the
+// PFU Calculator's tests/run.mjs (its phage twin) with colonies in place
+// of plaques and the CFU-specific 30-300 countable-plate convention; see
+// tests/twin-check.mjs for the test that keeps the two in sync.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadApp } from './lib.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const HTML_PATH = path.join(__dirname, '..', 'index.html');
+const A = loadApp(HTML_PATH);
+const RAW_HTML = fs.readFileSync(HTML_PATH, 'utf8');
+
+let pass = 0, fail = 0;
+function test(name, fn) {
+  try { fn(); pass++; console.log('  ok - ' + name); }
+  catch (e) { fail++; console.log('  FAIL - ' + name); console.log('    ' + (e && e.message)); }
+}
+console.log('CFU calculator — tests/run.mjs');
+
+// ── cfuOf: worked examples (same arithmetic as the PFU calculator's audit) ─
+test('cfuOf: 55 colonies / 100 µL / 10⁻⁶ = 5.50×10⁸', () => {
+  // 55 * 10^6 / (100/1000 mL) = 55,000,000 / 0.1 = 550,000,000
+  assert.strictEqual(A.cfuOf(55, 6, 10, 100), 5.5e8);
+});
+test('cfuOf: 12 colonies / 10 µL / 10⁻⁷ = 1.20×10¹⁰', () => {
+  // 12 * 10^7 / (10/1000 mL) = 120,000,000 / 0.01 = 12,000,000,000
+  assert.strictEqual(A.cfuOf(12, 7, 10, 10), 1.2e10);
+});
+test('cfuOf: factor-5 ladder, k=4: 20 colonies / 200 µL / 5⁻⁴', () => {
+  // 20 * 5^4 / (200/1000) = 20*625/0.2 = 12500/0.2 = 62500
+  assert.strictEqual(A.cfuOf(20, 4, 5, 200), 62500);
+});
+test('cfuOf: invalid inputs (vol<=0, factor<=1, k<0, non-finite) -> NaN', () => {
+  assert.ok(Number.isNaN(A.cfuOf(10, 1, 10, 0)));
+  assert.ok(Number.isNaN(A.cfuOf(10, 1, 1, 100)));
+  assert.ok(Number.isNaN(A.cfuOf(10, -1, 10, 100)));
+  assert.ok(Number.isNaN(A.cfuOf(NaN, 1, 10, 100)));
+});
+
+// ── CFU-1 (= PFU-1): zero-count replicates are real observations ───────
+test('cfuStats: [5e8, 0, 6e8] now KEEPS the zero (n=3, not n=2)', () => {
+  const st = A.cfuStats([5e8, 0, 6e8]);
+  // mean = (5e8 + 0 + 6e8) / 3 = 1.1e9 / 3 = 366,666,666.666...
+  // sd  = sqrt(sum((x-mean)^2) / (n-1))  [hand-verified with node -e]
+  //   x1=5e8: d=1.3333e8  d^2=1.77778e16
+  //   x2=0  : d=-3.6667e8 d^2=1.34444e17
+  //   x3=6e8: d=2.3333e8  d^2=5.44444e16
+  //   sum = 2.06667e17 ; /(n-1=2) = 1.03333e17 ; sqrt = 321,455,025.366...
+  assert.strictEqual(st.n, 3);
+  assert.ok(Math.abs(st.mean - 366666666.6666667) < 1e-3);
+  assert.ok(Math.abs(st.sd - 321455025.36643183) < 1e-3);
+  assert.ok(Math.abs(st.cv - 87.66955237266322) < 1e-6);
+});
+test('cfuStats: all-zero input has mean 0 (caller must detect all-zero separately)', () => {
+  const st = A.cfuStats([0, 0, 0]);
+  assert.strictEqual(st.n, 3);
+  assert.strictEqual(st.mean, 0);
+  assert.strictEqual(st.sd, 0);
+  assert.ok(Number.isNaN(st.cv)); // cv undefined when mean is 0
+});
+test('sampleCalc: 50/0/60 colonies (k=6, factor=10, 100 µL) — zero included, not dropped', () => {
+  const s = { reps: [A.defRep(6, 100), A.defRep(6, 100), A.defRep(6, 100)] };
+  s.reps[0].colonies = 50; s.reps[1].colonies = 0; s.reps[2].colonies = 60;
+  A.__setS({ factor: 10 });
+  const c = A.sampleCalc(s);
+  assert.strictEqual(c.counted, 3, 'all 3 replicates counted, including the zero');
+  assert.strictEqual(c.zeroCount, 1);
+  assert.strictEqual(c.allZero, false);
+  assert.ok(Math.abs(c.st.mean - 366666666.6666667) < 1e-3, 'mean includes the zero plate');
+});
+test('sampleCalc: all-zero replicates report a detection limit, not mean=0', () => {
+  const s = { reps: [A.defRep(6, 100), A.defRep(6, 100)] };
+  s.reps[0].colonies = 0; s.reps[1].colonies = 0;
+  A.__setS({ factor: 10 });
+  const c = A.sampleCalc(s);
+  assert.strictEqual(c.allZero, true);
+  // detection limit = 1 colony at k=6, 100 µL = 1 * 10^6 / 0.1 = 1e7
+  assert.strictEqual(c.limit, 1e7);
+  assert.strictEqual(c.zeroCount, 0, 'zeroCount is reported via allZero, not double-counted');
+});
+test('sampleCalc: TNTC/excluded reps are distinguished from zero-count reps', () => {
+  const s = { reps: [A.defRep(6, 100), A.defRep(6, 100), A.defRep(6, 100)] };
+  s.reps[0].colonies = 5; s.reps[0].tntc = true; // excluded via TNTC
+  s.reps[1].colonies = 0;                          // genuine zero, included
+  s.reps[2].colonies = 40;
+  A.__setS({ factor: 10 });
+  const c = A.sampleCalc(s);
+  assert.strictEqual(c.nTntc, 1);
+  assert.strictEqual(c.zeroCount, 1);
+  assert.strictEqual(c.counted, 2, 'TNTC rep excluded; zero rep counted');
+});
+
+// ── CFU-2 (= PFU-2): SD of exactly 0 must render/export as "0", not blank ─
+test('sampleCalc: identical replicates give SD exactly 0, and isFinite(0) is true', () => {
+  const s = { reps: [A.defRep(6, 100), A.defRep(6, 100)] };
+  s.reps[0].colonies = 100; s.reps[1].colonies = 100;
+  A.__setS({ factor: 10 });
+  const c = A.sampleCalc(s);
+  assert.strictEqual(c.st.sd, 0);
+  assert.strictEqual(Number.isFinite(c.st.sd), true);
+  assert.strictEqual(c.st.sd > 0, false, 'the old buggy test (sd>0) would have hidden this SD');
+});
+test('sumRows: SD of 0 is exported as the number 0, not blank', () => {
+  A.__setS({
+    name: 'x', date: '2026-09-12', factor: 10,
+    samples: [{ id: 's1', name: 'Sample 1', reps: [A.defRep(6, 100), A.defRep(6, 100)] }],
+  });
+  const st = A.__getS();
+  st.samples[0].reps[0].colonies = 100;
+  st.samples[0].reps[1].colonies = 100;
+  const rows = A.sumRows();
+  const sdIdx = rows[0].indexOf('sd');
+  assert.strictEqual(rows[1][sdIdx], 0);
+});
+
+// ── CFU-5 (= PFU-5): dilution parsing accepts several equivalent forms ──
+test('parseDilution: "6", "-6", "1e-6", "10^-6", "1000000" are all a 10^-6 dilution (k=6)', () => {
+  assert.strictEqual(A.parseDilution('6', 10).k, 6);
+  assert.strictEqual(A.parseDilution('-6', 10).k, 6);
+  assert.strictEqual(A.parseDilution('1e-6', 10).k, 6);
+  assert.strictEqual(A.parseDilution('10^-6', 10).k, 6);
+  assert.strictEqual(A.parseDilution('1000000', 10).k, 6);
+});
+test('parseDilution: negative/invalid values are rejected with a message, never clamped to 0', () => {
+  assert.ok(A.parseDilution('abc', 10).error);
+  assert.ok(A.parseDilution('-6.5', 10).error);
+  assert.ok(A.parseDilution('', 10).error);
+  // a -6 that does not correspond to a whole power of a non-10 factor is rejected
+  assert.ok(A.parseDilution('-6', 5).error);
+});
+test('dilHeaderLabel: renders from the actual factor, not a hardcoded "10^-k"', () => {
+  assert.match(A.dilHeaderLabel(10), /10<sup>-k<\/sup>/);
+  assert.match(A.dilHeaderLabel(5), /1\/5<sup>k<\/sup>/);
+});
+
+// ── CFU-3 / CFU-4 (= PFU-3/4): configurable, per-replicate count window ──
+// Unlike the PFU calculator (whose 30-300 default was the colony-count
+// convention borrowed onto plaques), 30-300 IS the correct CFU convention
+// here — see the in-app citation (Sutton, J. Validation Technology
+// 17(3):42-46, 2011) — so only the "configurable + per-replicate" behaviour
+// changed, not the default numbers.
+test('countWindow: defaults are 30–300 (plate) and 3–30 (spot) with no S set', () => {
+  A.__setS(undefined);
+  // Compare as plain arrays: the default is built inside the sandbox's own
+  // realm, so a cross-realm deepStrictEqual against a host array literal
+  // would (correctly, if confusingly) report a prototype mismatch.
+  assert.deepStrictEqual(Array.from(A.countWindow('plate')), [30, 300]);
+  assert.deepStrictEqual(Array.from(A.countWindow('spot')), [3, 30]);
+});
+test('countWindow: configurable via S.window', () => {
+  A.__setS({ window: { plate: [25, 250], spot: [5, 50] } });
+  assert.deepStrictEqual(Array.from(A.countWindow('plate')), [25, 250]);
+  assert.deepStrictEqual(Array.from(A.countWindow('spot')), [5, 50]);
+});
+test('repFlag: the SAME count flags differently depending on ITS OWN replicate mode', () => {
+  A.__setS({ window: A.defWindow() }); // plate 30-300, spot 3-30
+  const plateRep = A.defRep(6, 100, 'plate'); plateRep.colonies = 25; // <30 -> low
+  const spotRep = A.defRep(6, 100, 'spot'); spotRep.colonies = 25;    // within 3-30 -> ok
+  assert.strictEqual(A.repFlag(plateRep).txt, '< 30');
+  assert.strictEqual(A.repFlag(spotRep).txt, 'ok');
+});
+
+// ── CFU-9 (= PFU-9): non-numeric / comma-decimal counts are rejected ────
+test('parseCount: rejects letters and comma-decimals instead of coercing to 0', () => {
+  assert.ok(A.parseCount('abc').error);
+  assert.ok(A.parseCount('1,5').error);
+  assert.strictEqual(A.parseCount('').value, null);
+  assert.strictEqual(A.parseCount('55').value, 55);
+  assert.strictEqual(A.parseCount('12.6').value, 13); // rounds
+});
+
+// ── CFU-10 (= PFU-10): dead defSample() removed ─────────────────────────
+test('defSample() is removed (was dead code, unreachable/unused)', () => {
+  assert.ok(!/function defSample\(/.test(RAW_HTML), 'defSample should no longer be defined');
+});
+
+// ── CFU-11 (= PFU-11): ZIP writer emits a valid (non-zero) DOS date/time ─
+test('dosDateTime: encodes a real date and decodes back to it', () => {
+  const d = new Date(2026, 8, 12, 10, 30, 44); // 2026-09-12 10:30:44
+  const { date, time } = A.dosDateTime(d);
+  // hand-computed: date = ((2026-1980)<<9)|((9)<<5)|12 = (46<<9)|(9<<5)|12 = 23552+288+12 = 23852
+  //                time = (10<<11)|(30<<5)|(44>>1)   = 20480+960+22        = 21462
+  assert.strictEqual(date, 23852);
+  assert.strictEqual(time, 21462);
+  const yy = 1980 + ((date >> 9) & 0x7f), mm = (date >> 5) & 0xf, dd = date & 0x1f;
+  assert.strictEqual(yy, 2026); assert.strictEqual(mm, 9); assert.strictEqual(dd, 12);
+  assert.notStrictEqual(date, 0, 'date must not be the old all-zero (invalid 1980-00-00) value');
+});
+test('zip(): local file header carries a non-zero, valid DOS date (not 1980-00-00)', () => {
+  const out = A.zip([{ name: 'hello.xml', data: A.enc('<a/>') }]);
+  // Local file header: sig(4) ver(2) flags(2) method(2) time(2) date(2) ...
+  const dv = new DataView(out.buffer, out.byteOffset, out.byteLength);
+  const dosTime = dv.getUint16(10, true);
+  const dosDate = dv.getUint16(12, true);
+  assert.notStrictEqual(dosDate, 0, 'DOS date must not be 0 (decodes to invalid 1980-00-00)');
+  const yy = 1980 + ((dosDate >> 9) & 0x7f), mm = (dosDate >> 5) & 0xf, dd = dosDate & 0x1f;
+  assert.ok(yy >= 1980 && mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31, 'decodes to a valid calendar date');
+});
+test('buildXlsx(): still produces a well-formed ZIP (end-of-central-directory present)', () => {
+  const out = A.buildXlsx([{ name: 'Sheet1', rows: [['a', 1]] }]);
+  const tail = Buffer.from(out.slice(out.length - 22));
+  assert.strictEqual(tail.readUInt32LE(0), 0x06054b50, 'EOCD signature present');
+});
+
+// ── regression: CSV formula-injection guard untouched ───────────────────
+test('csvCell: still neutralises formula-injection prefixes', () => {
+  assert.strictEqual(A.csvCell('=1+1'), '"\'=1+1"');
+  assert.strictEqual(A.csvCell(5.5e8), '"550000000"');
+});
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

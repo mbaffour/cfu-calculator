@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CFU Calculator</title>
 <meta name="description" content="Colony counts to CFU/mL — name samples, log replicates at any dilution and plating volume, get mean ± SD, and export to Excel.">
+<meta name="app-version" content="1.2.0">
 <style>
 :root{
   --bg:#f6f7f5; --surface:#ffffff; --surface2:#eef1ec; --border:#d7ddd3; --border2:#c3ccbd;
@@ -86,6 +87,8 @@ tr.off td.cfu{text-decoration:line-through}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 footer{margin-top:40px;color:var(--text3);font-size:.78rem}
 footer a{color:var(--accent)}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
+  clip:rect(0,0,0,0);white-space:nowrap;border:0}
 </style>
 </head>
 <body>
@@ -93,8 +96,8 @@ footer a{color:var(--accent)}
   <header>
     <h1>🧫 CFU <span>Calculator</span></h1>
     <p>Count colonies, get CFU/mL. Name your samples, log replicates at any dilution and plating
-       volume, and export raw counts plus per-sample mean ± SD to Excel. Everything runs in your
-       browser and autosaves locally — nothing is uploaded.</p>
+       volume — full plates or spot assays — and export raw counts plus per-sample mean ± SD to
+       Excel. Everything runs in your browser and autosaves locally — nothing is uploaded.</p>
   </header>
 
   <div class="bar" id="settings"></div>
@@ -103,7 +106,7 @@ footer a{color:var(--accent)}
   <button class="btn ac" onclick="APP.addSample()">＋ Add sample</button>
 
   <div class="sl" id="summaryLabel">Summary</div>
-  <div class="summary tblwrap" id="summary"></div>
+  <div class="summary tblwrap" id="summary" aria-live="polite"></div>
 
   <div class="exports">
     <button class="btn ac" onclick="APP.xlsx()">⬇ Excel (.xlsx)</button>
@@ -112,35 +115,49 @@ footer a{color:var(--accent)}
     <button class="btn dn" onclick="APP.clearAll()">Clear all</button>
   </div>
   <p class="hint">CFU/mL = colonies × dilution factor<sup>step</sup> ÷ volume plated (mL).
-     Counts outside the countable window (30–300 per plate, 3–30 per spot) are flagged but still
-     included — tick <b>Excl</b> to drop a replicate from the stats, or <b>TNTC</b> when a plate
-     was too numerous to count.</p>
+     Each replicate is checked against its own mode's countable window (set above) and flagged
+     when outside it, but still included in the mean — tick <b>Excl</b> to drop a replicate from
+     the stats, or <b>TNTC</b> when a plate was too numerous to count. A spot assay plates far less
+     than a full plate — set the volume to the drop you actually spotted (often 5–10&nbsp;&micro;L), not 100.</p>
 
   <footer>Part of the <a href="https://mbaffour.github.io/dilution-designer/">Dilution Designer</a>
-     bench toolkit — also available there as the CFU Counts module.</footer>
+     bench toolkit — also available there as the <b>CFU Counts</b> module. Counting plaques instead?
+     That is the <a href="https://mbaffour.github.io/pfu-calculator/">PFU Calculator</a>.</footer>
 </div>
-<div id="toast"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 
 <script>
 'use strict';
 /* ════════════════════════════════════════════════════════════════════
-   CFU Calculator — single-file, zero-dependency.
+   CFU Calculator — single-file, zero-dependency. The colony twin of the
+   PFU Calculator (mbaffour/pfu-calculator): same code, same export
+   schema, colonies instead of plaques.
    Math, CSV, and xlsx helpers copied from dilution-designer index.html
-   (mbaffour/dilution-designer, 2026-08 snapshot) so the two tools share
-   one formula and one export schema.
+   (mbaffour/dilution-designer, 2026-08 snapshot) so every tool that
+   divides a count by a volume does it with one expression.
    ════════════════════════════════════════════════════════════════════ */
 
 // ── pure math ─────────────────────────────────────────────────────────
 // CFU/mL of the undiluted sample: colonies counted on a plate that
-// received volUl µL of the factor^-k dilution.
+// received volUl µL of the factor^-k dilution. Character-identical to
+// pfuOf() in the PFU Calculator (same body, plaques instead of
+// colonies) — a colony and a plaque are both one countable thing on a
+// plate. Dilution Designer's titerFromPlaques() computes the same
+// colonies*dilution/volume arithmetic but is NOT code-identical: it takes
+// one pooled dilution factor and a volume in mL, not a factor+step pair
+// and µL, so a fix made only here (or only there) can still leave the
+// two tools' *interfaces* out of sync even when the math agrees.
 function cfuOf(colonies,k,factor,volUl){
   if(!(volUl>0)||!(factor>1)||!(k>=0)||!isFinite(colonies))return NaN;
   return colonies*Math.pow(factor,k)/(volUl/1000);
 }
-// Mean / sample SD / CV% of replicate CFU values. Zeros are the caller's
-// problem (they become detection limits, not concentrations).
+// Mean / sample SD / CV% of replicate CFU values, INCLUDING zero-count
+// replicates — a plate that genuinely scored zero colonies is a real
+// observation, not noise to be dropped. Whether "all replicates were
+// zero" (a detection-limit result) rather than "some were zero" is for
+// the caller to decide; cfuStats just summarises whatever it is given.
 function cfuStats(vals){
-  const v=(vals||[]).filter(x=>isFinite(x)&&x>0);
+  const v=(vals||[]).filter(x=>isFinite(x));
   const n=v.length;
   if(!n)return{n:0,mean:NaN,sd:NaN,cv:NaN};
   const mean=v.reduce((s,x)=>s+x,0)/n;
@@ -148,8 +165,18 @@ function cfuStats(vals){
   const sd=Math.sqrt(v.reduce((s,x)=>s+(x-mean)*(x-mean),0)/(n-1));
   return{n,mean,sd,cv:mean>0?sd/mean*100:NaN};
 }
-// Countable window: classic 30–300 for a full plate, 3–30 for a spot.
-function countWindow(mode){ return mode==='spot'?[3,30]:[30,300]; }
+// Countable window for a replicate's own mode (plate or spot). Configurable
+// in the settings bar via S.window; the defaults below are the conventional
+// ranges (adjust as needed) — colony assays are typically read at 30–300
+// CFU/plate (the standard countable range; Sutton, S. "Accuracy of Plate
+// Counts", J. Validation Technology 17(3):42-46, 2011), spot assays at
+// 3–30. The window is looked up per replicate (by
+// that replicate's own mode), not from a single session-wide setting, so a
+// sheet mixing full plates and spot assays flags each row correctly.
+function countWindow(mode){
+  const w=(typeof S!=='undefined'&&S&&S.window)?S.window[mode]:null;
+  return w||(mode==='spot'?[3,30]:[30,300]);
+}
 function countFlag(colonies,mode){
   if(!(colonies>0))return colonies===0?'zero':'';
   const w=countWindow(mode);
@@ -161,6 +188,13 @@ function dilLabel(k,factor){
   const sup=String(k).split('').map(d=>'⁰¹²³⁴⁵⁶⁷⁸⁹'[+d]).join('');
   return factor===10?`10⁻${sup}`:`1/${factor}${sup}`;
 }
+// Column-header label for the dilution field, derived from the actually
+// configured factor rather than a hardcoded "10^-k" string — a factor-5
+// ladder gets a header that says so instead of lying about base 10.
+function dilHeaderLabel(factor){
+  return factor===10?'Dilution <span class="u">(10<sup>-k</sup>)</span>'
+                    :'Dilution <span class="u">(1/'+factor+'<sup>k</sup>)</span>';
+}
 // 1.50×10⁹ pretty-print for on-screen numbers.
 function sci(n,digits){
   if(!isFinite(n))return'—';
@@ -170,6 +204,71 @@ function sci(n,digits){
   const m=(n/Math.pow(10,e)).toPrecision(digits||3);
   const sup=String(Math.abs(e)).split('').map(d=>'⁰¹²³⁴⁵⁶⁷⁸⁹'[+d]).join('');
   return m+'×10'+(e<0?'⁻':'')+sup;
+}
+// Parse a colony count. Only a plain non-negative integer (or a decimal
+// that rounds to one) is accepted — "abc" and comma-decimal input like
+// "1,5" are rejected with a message rather than silently coercing to 0,
+// which would otherwise fabricate a false detection-limit result.
+function parseCount(raw){
+  const s=String(raw==null?'':raw).trim();
+  if(s==='')return{value:null};
+  if(!/^\d+(\.\d+)?$/.test(s))
+    return{error:'Enter a whole number of colonies (no letters or commas) — got "'+s+'"'};
+  const n=Math.round(Number(s));
+  if(!isFinite(n)||n<0)return{error:'Colonies must be zero or a positive whole number'};
+  return{value:n};
+}
+// Parse a dilution entry in any of several equivalent forms into an
+// exponent k, such that the applied dilution is factor^-k:
+//   "6"        literal exponent (k=6)
+//   "-6"       shorthand for "this is a 10^-6 dilution" (a base-10 fold)
+//   "1e-6"     decimal fold notation (a base-10 fold)
+//   "10^-6"    explicit scientific notation (a base-10 fold)
+//   "1000000"  the fold written out in full (a base-10 fold) — any plain
+//              integer at or above FOLD_THRESHOLD is read as a fold rather
+//              than a literal exponent, since no real dilution series
+//              runs to a three-digit exponent
+// A negative or otherwise invalid value is rejected with a message; it is
+// never silently clamped to 0 (which used to turn "-6" into "neat", a
+// 10^6 error).
+const FOLD_THRESHOLD=1000;
+function parseDilution(raw,factor){
+  const s=String(raw==null?'':raw).trim();
+  if(s==='')return{error:'Enter a dilution'};
+  function foldToK(fold){
+    if(!(fold>1))return{error:'Dilution fold must be greater than 1'};
+    const rawK=Math.log(fold)/Math.log(factor);
+    const k=Math.round(rawK);
+    if(Math.abs(rawK-k)>1e-6)
+      return{error:'A '+fold+'-fold dilution is not a whole power of the dilution factor ('+factor+')'};
+    if(k>50)return{error:'That dilution is implausibly large — check the value'};
+    return{k};
+  }
+  let m;
+  if(m=s.match(/^10\^(-?\d+)$/))return foldToK(Math.pow(10,-Number(m[1])));
+  if(/^-?\d+(\.\d+)?e-?\d+$/i.test(s)){
+    const val=Number(s);
+    if(!isFinite(val)||val<=0)return{error:'Invalid dilution'};
+    return foldToK(1/val);
+  }
+  if(/^-?\d+$/.test(s)){
+    const n=Number(s);
+    if(n<0)return foldToK(Math.pow(10,-n));
+    if(n>=FOLD_THRESHOLD)return foldToK(n);
+    return{k:n};
+  }
+  return{error:'Enter a dilution as an exponent (6), a fold (1000000), or 10^-6 / 1e-6'};
+}
+// Encode a JS Date as an MS-DOS date/time pair for a ZIP local/central
+// directory header. DOS dates can't represent years before 1980; writing
+// an all-zero date/time (the previous behaviour here) decodes to the
+// invalid calendar date 1980-00-00.
+function dosDateTime(d){
+  d=d instanceof Date?d:new Date();
+  const y=Math.max(1980,Math.min(2107,d.getFullYear()));
+  const date=((y-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate();
+  const time=(d.getHours()<<11)|(d.getMinutes()<<5)|(Math.floor(d.getSeconds()/2));
+  return{date,time};
 }
 
 // ── CSV / download helpers ────────────────────────────────────────────
@@ -190,18 +289,19 @@ function crc32(u8){ var c=0xFFFFFFFF; for(var i=0;i<u8.length;i++) c=CRC[(c^u8[i
 function enc(s){ return new TextEncoder().encode(s); }
 function zip(files){
   var chunks=[], central=[], off=0;
+  var _dt=dosDateTime(), dosTime=_dt.time, dosDate=_dt.date;
   function push(u8){ chunks.push(u8); off+=u8.length; }
   files.forEach(function(f){
     var name=enc(f.name), crc=crc32(f.data), sz=f.data.length, start=off;
     var lh=new Uint8Array(30+name.length), dv=new DataView(lh.buffer);
     dv.setUint32(0,0x04034b50,true); dv.setUint16(4,20,true); dv.setUint16(6,0,true);
-    dv.setUint16(8,0,true); dv.setUint16(10,0,true); dv.setUint16(12,0,true);
+    dv.setUint16(8,0,true); dv.setUint16(10,dosTime,true); dv.setUint16(12,dosDate,true);
     dv.setUint32(14,crc,true); dv.setUint32(18,sz,true); dv.setUint32(22,sz,true);
     dv.setUint16(26,name.length,true); dv.setUint16(28,0,true);
     lh.set(name,30); push(lh); push(f.data);
     var cd=new Uint8Array(46+name.length), cv=new DataView(cd.buffer);
     cv.setUint32(0,0x02014b50,true); cv.setUint16(4,20,true); cv.setUint16(6,20,true);
-    cv.setUint16(8,0,true); cv.setUint16(10,0,true); cv.setUint16(12,0,true); cv.setUint16(14,0,true);
+    cv.setUint16(8,0,true); cv.setUint16(10,0,true); cv.setUint16(12,dosTime,true); cv.setUint16(14,dosDate,true);
     cv.setUint32(16,crc,true); cv.setUint32(20,sz,true); cv.setUint32(24,sz,true);
     cv.setUint16(28,name.length,true); cv.setUint16(30,0,true); cv.setUint16(32,0,true);
     cv.setUint16(34,0,true); cv.setUint16(36,0,true); cv.setUint32(38,0,true);
@@ -264,12 +364,13 @@ const LS_KEY='cfu_v1';
 let _seq=1;
 function _id(p){ return p+(_seq++); }
 function today(){ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
-function defRep(k,volUl){ return {id:_id('r'), colonies:null, k:(k==null?5:k), volUl:volUl||100, tntc:false, excl:false}; }
-function defSample(n){ return {id:_id('s'), name:'Sample '+n, reps:[defRep(5,S?S.defVolUl:100)]}; }
+function defWindow(){ return {plate:[30,300], spot:[3,30]}; }
+function defRep(k,volUl,mode){ return {id:_id('r'), colonies:null, k:(k==null?5:k), volUl:volUl||100, mode:mode||'plate', tntc:false, excl:false}; }
 function defState(){
   _seq=1;
   return {v:1, view:'quick', name:'', date:today(), mode:'plate', factor:10, defVolUl:100,
-          samples:[{id:_id('s'), name:'Sample 1', reps:[defRep(5,100)]}]};
+          window:defWindow(),
+          samples:[{id:_id('s'), name:'Sample 1', reps:[defRep(5,100,'plate')]}]};
 }
 let S=null;
 function load(){
@@ -280,6 +381,10 @@ function load(){
       // as a quick table, multi-rep data belongs in the replicates view.
       if(st.view!=='quick'&&st.view!=='full')
         st.view=st.samples.some(s=>s.reps&&s.reps.length>1)?'full':'quick';
+      // Migrate state saved before the count window was configurable and
+      // before mode moved from session-wide to per-replicate.
+      if(!st.window)st.window=defWindow();
+      st.samples.forEach(s=>(s.reps||[]).forEach(r=>{ if(!r.mode)r.mode=st.mode||'plate'; }));
       return st; } }
   }catch(e){}
   return defState();
@@ -289,26 +394,33 @@ function sampleById(id){ return S.samples.find(s=>s.id===id); }
 function repById(s,id){ return s.reps.find(r=>r.id===id); }
 
 // ── per-sample calc ───────────────────────────────────────────────────
-// Returns {st:{n,mean,sd,cv}, plated, counted, limit, allZero, nTntc}
+// Returns {st:{n,mean,sd,cv}, plated, counted, limit, allZero, zeroCount, nTntc, nExcl}
+// Zero-count replicates are real observations: they stay in `usable` and
+// therefore in both n and the mean (st). Only when EVERY usable replicate
+// is zero is the sample reported as a detection limit instead of a mean
+// of zero dressed up as a real titer.
 function sampleCalc(s){
   const usable=s.reps.filter(r=>!r.tntc&&!r.excl&&r.colonies!=null&&isFinite(r.colonies));
-  const vals=usable.filter(r=>r.colonies>0).map(r=>cfuOf(r.colonies,r.k,S.factor,r.volUl));
+  const vals=usable.map(r=>cfuOf(r.colonies,r.k,S.factor,r.volUl));
   const st=cfuStats(vals);
-  const zeros=usable.filter(r=>r.colonies===0);
+  const zeroCount=usable.filter(r=>r.colonies===0).length;
+  const allZero=usable.length>0&&zeroCount===usable.length;
   let limit=NaN;
-  if(!st.n&&zeros.length){
-    // detection limit from the least-diluted zero plate: < 1 colony there
-    limit=Math.min(...zeros.map(r=>cfuOf(1,r.k,S.factor,r.volUl)));
+  if(allZero){
+    // detection limit from the least-diluted plate: < 1 colony there
+    limit=Math.min(...usable.map(r=>cfuOf(1,r.k,S.factor,r.volUl)));
   }
-  return {st, plated:s.reps.length, counted:st.n, limit,
-          allZero:!st.n&&zeros.length>0, nTntc:s.reps.filter(r=>r.tntc).length};
+  return {st, plated:s.reps.length, counted:st.n, limit, allZero,
+          zeroCount:allZero?0:zeroCount,
+          nTntc:s.reps.filter(r=>r.tntc).length,
+          nExcl:s.reps.filter(r=>r.excl).length};
 }
 function repFlag(r){
   if(r.excl)return{cls:'bad',txt:'excluded'};
   if(r.tntc)return{cls:'bad',txt:'TNTC'};
   if(r.colonies==null||!isFinite(r.colonies))return{cls:'',txt:''};
-  const f=countFlag(r.colonies,S.mode), w=countWindow(S.mode);
-  if(f==='zero')return{cls:'warn',txt:'0 → limit'};
+  const f=countFlag(r.colonies,r.mode), w=countWindow(r.mode);
+  if(f==='zero')return{cls:'warn',txt:'0 (counted)'};
   if(f==='low')return{cls:'warn',txt:'< '+w[0]};
   if(f==='high')return{cls:'warn',txt:'> '+w[1]};
   return{cls:'ok',txt:'ok'};
@@ -316,29 +428,56 @@ function repFlag(r){
 
 // ── rendering ─────────────────────────────────────────────────────────
 const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+function modeChips(mode,onFnPrefix){
+  return `<span class="chips" role="group" aria-label="Count mode">
+    <button type="button" class="chip sm ${mode==='plate'?'on':''}" aria-pressed="${mode==='plate'}"
+      title="Full plate (window ${countWindow('plate')[0]}–${countWindow('plate')[1]})"
+      onclick="${onFnPrefix}'plate')">Plate</button>
+    <button type="button" class="chip sm ${mode==='spot'?'on':''}" aria-pressed="${mode==='spot'}"
+      title="Spot (window ${countWindow('spot')[0]}–${countWindow('spot')[1]})"
+      onclick="${onFnPrefix}'spot')">Spot</button>
+  </span>`;
+}
 function renderSettings(){
   document.getElementById('settings').innerHTML=`
-    <div class="f"><label>Experiment</label>
-      <input type="text" value="${esc(S.name)}" placeholder="e.g. Kill curve day 3" style="min-width:200px"
+    <div class="f"><label for="set-name">Experiment</label>
+      <input type="text" id="set-name" value="${esc(S.name)}" placeholder="e.g. Kill curve day 3" style="min-width:200px"
         onchange="APP.set('name',this.value)"></div>
-    <div class="f"><label>Date</label>
-      <input type="date" value="${esc(S.date)}" onchange="APP.set('date',this.value)"></div>
-    <div class="f"><label>Dilution factor</label>
-      <input type="number" min="2" step="1" value="${S.factor}"
+    <div class="f"><label for="set-date">Date</label>
+      <input type="date" id="set-date" value="${esc(S.date)}" onchange="APP.set('date',this.value)"></div>
+    <div class="f"><label for="set-factor">Dilution factor</label>
+      <input type="number" id="set-factor" min="2" step="1" value="${S.factor}"
         onchange="APP.set('factor',Math.max(2,Math.round(+this.value)||10))"></div>
-    <div class="f"><label>Count window</label>
-      <div class="chips">
-        <button class="chip ${S.mode==='plate'?'on':''}" onclick="APP.set('mode','plate')">Plate 30–300</button>
-        <button class="chip ${S.mode==='spot'?'on':''}" onclick="APP.set('mode','spot')">Spot 3–30</button>
+    <div class="f"><label id="mode-lbl">New replicate mode</label>
+      <div class="chips" role="group" aria-labelledby="mode-lbl">
+        <button class="chip ${S.mode==='plate'?'on':''}" aria-pressed="${S.mode==='plate'}" onclick="APP.set('mode','plate')">Plate</button>
+        <button class="chip ${S.mode==='spot'?'on':''}" aria-pressed="${S.mode==='spot'}" onclick="APP.set('mode','spot')">Spot</button>
       </div></div>
-    <div class="f"><label>Entry mode</label>
-      <div class="chips">
-        <button class="chip ${S.view==='quick'?'on':''}" onclick="APP.set('view','quick')">Quick table</button>
-        <button class="chip ${S.view!=='quick'?'on':''}" onclick="APP.set('view','full')">Replicates</button>
+    <div class="f"><label for="win-plate-lo">Plate range</label>
+      <div style="display:flex;gap:4px;align-items:center">
+        <input type="number" id="win-plate-lo" min="0" step="1" style="width:4.2em" value="${S.window.plate[0]}"
+          onchange="APP.setWindow('plate',0,this.value)" aria-label="Plate window minimum count">
+        <span aria-hidden="true">–</span>
+        <input type="number" id="win-plate-hi" min="0" step="1" style="width:4.2em" value="${S.window.plate[1]}"
+          onchange="APP.setWindow('plate',1,this.value)" aria-label="Plate window maximum count"></div></div>
+    <div class="f"><label for="win-spot-lo">Spot range</label>
+      <div style="display:flex;gap:4px;align-items:center">
+        <input type="number" id="win-spot-lo" min="0" step="1" style="width:4.2em" value="${S.window.spot[0]}"
+          onchange="APP.setWindow('spot',0,this.value)" aria-label="Spot window minimum count">
+        <span aria-hidden="true">–</span>
+        <input type="number" id="win-spot-hi" min="0" step="1" style="width:4.2em" value="${S.window.spot[1]}"
+          onchange="APP.setWindow('spot',1,this.value)" aria-label="Spot window maximum count"></div></div>
+    <div class="f"><label id="view-lbl">Entry mode</label>
+      <div class="chips" role="group" aria-labelledby="view-lbl">
+        <button class="chip ${S.view==='quick'?'on':''}" aria-pressed="${S.view==='quick'}" onclick="APP.set('view','quick')">Quick table</button>
+        <button class="chip ${S.view!=='quick'?'on':''}" aria-pressed="${S.view!=='quick'}" onclick="APP.set('view','full')">Replicates</button>
       </div></div>
-    <div class="f"><label>Default vol <span class="u">(µL)</span></label>
-      <input type="number" min="1" step="1" value="${S.defVolUl}"
-        onchange="APP.set('defVolUl',Math.max(1,+this.value||100))"></div>`;
+    <div class="f"><label for="set-defvol">Default vol <span class="u">(µL)</span></label>
+      <input type="number" id="set-defvol" min="1" step="1" value="${S.defVolUl}"
+        onchange="APP.set('defVolUl',Math.max(1,+this.value||100))"></div>
+    <p class="hint" style="flex-basis:100%;margin:0">Conventional range (adjust as needed) — 30–300 CFU
+      per plate is the standard countable range (Sutton, S., J. Validation Technology 17(3):42-46, 2011),
+      spot assays at 3–30.</p>`;
 }
 // Quick view: one row per sample — name, colonies, dilution, volume, CFU/mL.
 // Rows edit the sample's FIRST replicate; a sample carrying more replicates
@@ -352,8 +491,8 @@ function renderQuick(){
     const c=multi?sampleCalc(s):null;
     let cfuTxt='—', fl=r?repFlag(r):{cls:'',txt:''};
     if(multi){
-      cfuTxt=c.st.n?sci(c.st.mean)+' <span class="dil">(mean of '+c.st.n+')</span>'
-            :(c.allZero?'&lt; '+sci(c.limit):'—');
+      cfuTxt=c.allZero?'&lt; '+sci(c.limit)+' <span class="dil">(all '+c.counted+' zero)</span>'
+            :(c.st.n?sci(c.st.mean)+' <span class="dil">(mean of '+c.st.n+')</span>':'—');
       fl={cls:'',txt:''};
     }else if(r){
       const cfu=(r.tntc||r.excl||r.colonies==null)?NaN:cfuOf(r.colonies,r.k,S.factor,r.volUl);
@@ -362,25 +501,30 @@ function renderQuick(){
     }
     const moreNote=multi?` <span class="dil" style="cursor:pointer" title="Edit the ${s.reps.length} replicates in the Replicates view" onclick="APP.set('view','full')">+${s.reps.length-1} reps</span>`:'';
     const dis=multi?' disabled title="This sample has replicates — edit them in the Replicates view"':'';
+    const rmode=r?r.mode:S.mode;
     return `<tr>
-      <td><input type="text" value="${esc(s.name)}" style="min-width:130px;width:100%" onchange="APP.sampleName('${s.id}',this.value)">${moreNote}</td>
+      <td><input type="text" value="${esc(s.name)}" style="min-width:130px;width:100%" aria-label="Sample name" onchange="APP.sampleName('${s.id}',this.value)">${moreNote}</td>
       <td><input type="number" min="0" step="1" placeholder="—" id="qc-${s.id}" value="${r&&r.colonies!=null?r.colonies:''}"${dis}
+        aria-label="Colonies, ${esc(s.name)}"
         onchange="APP.q('${s.id}','colonies',this.value)"
         onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();APP.qAdd();}"></td>
-      <td><input type="number" min="0" step="1" value="${r?r.k:5}" style="width:4em"${dis}
+      <td><input type="text" inputmode="numeric" value="${r?r.k:5}" style="width:4.5em"${dis}
+        aria-label="Dilution exponent, ${esc(s.name)}"
         onchange="APP.q('${s.id}','k',this.value)">
         <span class="dil">${dilLabel(r?r.k:5,S.factor)}</span></td>
       <td><input type="number" min="1" step="1" value="${r?r.volUl:S.defVolUl}"${dis}
+        aria-label="Volume in microliters, ${esc(s.name)}"
         onchange="APP.q('${s.id}','volUl',this.value)"></td>
+      <td>${dis?`<span class="dil">${rmode==='spot'?'Spot':'Plate'}</span>`:modeChips(rmode,`APP.q('${s.id}','mode',`)}</td>
       <td class="num cfu">${cfuTxt}</td>
       <td>${fl.txt?`<span class="flag ${fl.cls}">${fl.txt}</span>`:''}</td>
-      <td><button class="btn sm dn" title="Delete sample" onclick="APP.delSample('${s.id}')">✕</button></td>
+      <td><button class="btn sm dn" title="Delete sample" aria-label="Delete ${esc(s.name)}" onclick="APP.delSample('${s.id}')">✕</button></td>
     </tr>`;
   }).join('');
   el.innerHTML=`<div class="sample"><div class="tblwrap"><table>
-    <tr><th>Sample</th><th>Colonies</th><th>Dilution 10^-k</th><th>Vol <span class="u">(µL)</span></th>
-        <th class="num"><span class="u">CFU/mL</span></th><th>Flag</th><th></th></tr>
-    ${rows}
+    <thead><tr><th scope="col">Sample</th><th scope="col">Colonies</th><th scope="col">${dilHeaderLabel(S.factor)}</th><th scope="col">Vol <span class="u">(µL)</span></th>
+        <th scope="col">Mode</th><th scope="col" class="num"><span class="u">CFU/mL</span></th><th scope="col">Flag</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+    <tbody>${rows}</tbody>
   </table></div>
   <p class="hint" style="margin-top:8px">Enter in a colonies box adds the next row. Zero colonies reports the
     detection limit; switch to <b>Replicates</b> for multiple plates per sample and mean ± SD.</p></div>`;
@@ -397,35 +541,41 @@ function renderSamples(){
       return `<tr class="${(r.tntc||r.excl)?'off':''}">
         <td class="num">${i+1}</td>
         <td><input type="number" min="0" step="1" placeholder="—" value="${r.colonies==null?'':r.colonies}"
+          aria-label="Colonies, ${esc(s.name)} replicate ${i+1}"
           ${r.tntc?'disabled':''} onchange="APP.rep('${s.id}','${r.id}','colonies',this.value)"></td>
-        <td><input type="number" min="0" step="1" value="${r.k}" style="width:4em"
+        <td><input type="text" inputmode="numeric" value="${r.k}" style="width:4.5em"
+          aria-label="Dilution exponent, ${esc(s.name)} replicate ${i+1}"
           onchange="APP.rep('${s.id}','${r.id}','k',this.value)">
           <span class="dil">${dilLabel(r.k,S.factor)}</span></td>
         <td><input type="number" min="1" step="1" value="${r.volUl}"
+          aria-label="Volume in microliters, ${esc(s.name)} replicate ${i+1}"
           onchange="APP.rep('${s.id}','${r.id}','volUl',this.value)"></td>
+        <td>${modeChips(r.mode,`APP.rep('${s.id}','${r.id}','mode',`)}</td>
         <td style="text-align:center"><input type="checkbox" ${r.tntc?'checked':''}
+          aria-label="Too numerous to count, ${esc(s.name)} replicate ${i+1}"
           onchange="APP.rep('${s.id}','${r.id}','tntc',this.checked)"></td>
         <td style="text-align:center"><input type="checkbox" ${r.excl?'checked':''}
+          aria-label="Exclude, ${esc(s.name)} replicate ${i+1}"
           onchange="APP.rep('${s.id}','${r.id}','excl',this.checked)"></td>
         <td class="num cfu">${(isFinite(cfu)&&cfu>0)?sci(cfu):(r.colonies===0&&!r.tntc&&!r.excl?'0':'—')}</td>
         <td><span class="flag ${fl.cls}">${fl.txt}</span></td>
-        <td><button class="btn sm dn" title="Delete replicate" onclick="APP.delRep('${s.id}','${r.id}')">✕</button></td>
+        <td><button class="btn sm dn" title="Delete replicate" aria-label="Delete replicate ${i+1} of ${esc(s.name)}" onclick="APP.delRep('${s.id}','${r.id}')">✕</button></td>
       </tr>`;
     }).join('');
-    const mean=c.st.n?`mean <b>${sci(c.st.mean)}</b> CFU/mL`
-      :(c.allZero?`<b>&lt; ${sci(c.limit)}</b> CFU/mL (detection limit)`:'no countable replicates');
+    const mean=c.allZero?`<b>&lt; ${sci(c.limit)}</b> CFU/mL (detection limit — ${c.counted} zero-count plate${c.counted===1?'':'s'})`
+      :(c.st.n?`mean <b>${sci(c.st.mean)}</b> CFU/mL`:'no countable replicates');
     return `<div class="sample">
       <div class="sample-hd">
-        <input type="text" value="${esc(s.name)}" onchange="APP.sampleName('${s.id}',this.value)">
+        <input type="text" value="${esc(s.name)}" aria-label="Sample name" onchange="APP.sampleName('${s.id}',this.value)">
         <span style="color:var(--text2);font-size:.85rem">${mean}</span>
         <span style="flex:1"></span>
         <button class="btn sm" onclick="APP.addRep('${s.id}')">＋ Replicate</button>
         <button class="btn sm dn" onclick="APP.delSample('${s.id}')">Delete sample</button>
       </div>
       <div class="tblwrap"><table>
-        <tr><th class="num">Rep</th><th>Colonies</th><th>Dilution 10^-k</th><th>Vol <span class="u">(µL)</span></th>
-            <th>TNTC</th><th>Excl</th><th class="num"><span class="u">CFU/mL</span></th><th>Flag</th><th></th></tr>
-        ${rows}
+        <thead><tr><th scope="col" class="num">Rep</th><th scope="col">Colonies</th><th scope="col">${dilHeaderLabel(S.factor)}</th><th scope="col">Vol <span class="u">(µL)</span></th>
+            <th scope="col">Mode</th><th scope="col">TNTC</th><th scope="col">Excl</th><th scope="col" class="num"><span class="u">CFU/mL</span></th><th scope="col">Flag</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody>${rows}</tbody>
       </table></div>
     </div>`;
   }).join('');
@@ -441,22 +591,24 @@ function renderSummary(){
   const body=S.samples.map(s=>{
     const c=sampleCalc(s);
     const notes=[];
-    if(c.allZero)notes.push('all counts zero — below detection');
+    if(c.allZero)notes.push(c.counted+' zero-count plate'+(c.counted===1?'':'s')+' — below detection');
+    else if(c.zeroCount)notes.push(c.zeroCount+' zero-count plate'+(c.zeroCount===1?'':'s')+' included');
     if(c.nTntc)notes.push(c.nTntc+' TNTC');
-    if(c.counted&&c.counted<c.plated)notes.push('counted '+c.counted+' of '+c.plated+' reps');
+    if(c.nExcl)notes.push(c.nExcl+' excluded');
+    if(!c.allZero&&c.counted&&c.counted<c.plated)notes.push('counted '+c.counted+' of '+c.plated+' reps');
     return `<tr>
       <td class="name">${esc(s.name)}</td>
       <td class="num">${c.counted} / ${c.plated}</td>
-      <td class="num">${c.st.n?sci(c.st.mean):(c.allZero?'&lt; '+sci(c.limit):'—')}</td>
-      <td class="num">${c.st.sd>0?sci(c.st.sd):'—'}</td>
-      <td class="num">${isFinite(c.st.cv)?c.st.cv.toFixed(1)+'%':'—'}</td>
+      <td class="num">${c.allZero?'&lt; '+sci(c.limit):(c.st.n?sci(c.st.mean):'—')}</td>
+      <td class="num">${(!c.allZero&&isFinite(c.st.sd))?sci(c.st.sd):'—'}</td>
+      <td class="num">${(!c.allZero&&isFinite(c.st.cv))?c.st.cv.toFixed(1)+'%':'—'}</td>
       <td class="note">${notes.join('; ')}</td>
     </tr>`;
   }).join('');
   el.innerHTML=`<table class="sumtbl">
-    <tr><th>Sample</th><th class="num">n</th><th class="num">Mean CFU/mL</th>
-        <th class="num">SD</th><th class="num">CV%</th><th>Note</th></tr>
-    ${body||'<tr><td colspan="6" style="color:var(--text3)">No samples.</td></tr>'}
+    <thead><tr><th scope="col">Sample</th><th scope="col" class="num">n</th><th scope="col" class="num">Mean CFU/mL</th>
+        <th scope="col" class="num">SD</th><th scope="col" class="num">CV%</th><th scope="col">Note</th></tr></thead>
+    <tbody>${body||'<tr><td colspan="6" style="color:var(--text3)">No samples.</td></tr>'}</tbody>
   </table>`;
 }
 function render(){ renderSettings(); renderSamples(); renderSummary(); save(); }
@@ -467,23 +619,26 @@ function baseName(){
   return n+'-'+(S.date||today());
 }
 function rawRows(){
-  const rows=[['experiment','date','sample','replicate','dilution_exponent','dilution_factor','volume_uL','colonies','flag','cfu_per_ml']];
+  const rows=[['experiment','date','sample','replicate','mode','dilution_exponent','dilution_factor','volume_uL','colonies','flag','cfu_per_ml']];
   S.samples.forEach(s=>s.reps.forEach((r,i)=>{
     const cfu=(r.tntc||r.excl||r.colonies==null)?NaN:cfuOf(r.colonies,r.k,S.factor,r.volUl);
-    rows.push([S.name,S.date,s.name,i+1,r.k,S.factor,r.volUl,
+    rows.push([S.name,S.date,s.name,i+1,r.mode,r.k,S.factor,r.volUl,
       r.colonies==null?'':r.colonies,
-      r.excl?'excluded':r.tntc?'TNTC':countFlag(r.colonies==null?NaN:r.colonies,S.mode),
+      r.excl?'excluded':r.tntc?'TNTC':countFlag(r.colonies==null?NaN:r.colonies,r.mode),
       (isFinite(cfu)&&cfu>0)?cfu:'']);
   }));
   return rows;
 }
 function sumRows(){
-  const rows=[['experiment','date','sample','n_counted','n_plated','mean_cfu_per_ml','sd','cv_pct','detection_limit']];
+  const rows=[['experiment','date','sample','n_counted','n_plated','mean_cfu_per_ml','sd','cv_pct','detection_limit','zero_count_included','n_tntc','n_excluded']];
   S.samples.forEach(s=>{
     const c=sampleCalc(s);
     rows.push([S.name,S.date,s.name,c.counted,c.plated,
-      c.st.n?c.st.mean:'',c.st.sd>0?c.st.sd:'',isFinite(c.st.cv)?c.st.cv:'',
-      isFinite(c.limit)?c.limit:'']);
+      (!c.allZero&&c.st.n)?c.st.mean:'',
+      (!c.allZero&&isFinite(c.st.sd))?c.st.sd:'',
+      (!c.allZero&&isFinite(c.st.cv))?c.st.cv:'',
+      c.allZero&&isFinite(c.limit)?c.limit:'',
+      c.zeroCount, c.nTntc, c.nExcl]);
   });
   return rows;
 }
@@ -498,12 +653,12 @@ function toast(msg){
 window.APP={
   set(k,v){ S[k]=v; render(); },
   addSample(){
-    // New samples inherit the previous sample's dilution and volume — in a
-    // plating session those rarely change row to row.
+    // New samples inherit the previous sample's dilution, volume and mode
+    // — in a plating session those rarely change row to row.
     const prev=S.samples[S.samples.length-1];
     const pr=prev&&prev.reps[prev.reps.length-1];
     const s={id:_id('s'), name:'Sample '+(S.samples.length+1),
-             reps:[defRep(pr?pr.k:5, pr?pr.volUl:S.defVolUl)]};
+             reps:[defRep(pr?pr.k:5, pr?pr.volUl:S.defVolUl, pr?pr.mode:S.mode)]};
     S.samples.push(s); render(); return s;
   },
   delSample(id){ S.samples=S.samples.filter(s=>s.id!==id); render(); },
@@ -511,13 +666,13 @@ window.APP={
   addRep(id){
     const s=sampleById(id); if(!s)return;
     const last=s.reps[s.reps.length-1];
-    s.reps.push(defRep(last?last.k:5,last?last.volUl:S.defVolUl)); render();
+    s.reps.push(defRep(last?last.k:5,last?last.volUl:S.defVolUl,last?last.mode:S.mode)); render();
   },
   delRep(sid,rid){ const s=sampleById(sid); if(s){ s.reps=s.reps.filter(r=>r.id!==rid); render(); } },
   // Quick-table edits target the sample's first replicate (created if missing).
   q(sid,key,v){
     const s=sampleById(sid); if(!s)return;
-    if(!s.reps.length)s.reps.push(defRep(5,S.defVolUl));
+    if(!s.reps.length)s.reps.push(defRep(5,S.defVolUl,S.mode));
     APP.rep(sid,s.reps[0].id,key,v);
   },
   // Enter in a quick-table colonies box: add the next row and put the cursor
@@ -530,11 +685,24 @@ window.APP={
   rep(sid,rid,k,v){
     const s=sampleById(sid); if(!s)return;
     const r=repById(s,rid); if(!r)return;
-    if(k==='colonies'){ r.colonies=v===''?null:Math.max(0,Math.round(+v)||0); }
-    else if(k==='k'){ r.k=Math.max(0,Math.round(+v)||0); }
-    else if(k==='volUl'){ r.volUl=Math.max(1,+v||r.volUl); }
+    if(k==='colonies'){
+      const p=parseCount(v);
+      if(p.error){ toast(p.error); render(); return; }
+      r.colonies=p.value;
+    }else if(k==='k'){
+      const p=parseDilution(v,S.factor);
+      if(p.error){ toast(p.error); render(); return; }
+      r.k=p.k;
+    }else if(k==='volUl'){ r.volUl=Math.max(1,+v||r.volUl); }
+    else if(k==='mode'){ r.mode=(v==='spot')?'spot':'plate'; }
     else if(k==='tntc'||k==='excl'){ r[k]=!!v; }
     render();
+  },
+  setWindow(kind,idx,v){
+    const n=Math.max(0,Math.round(+v)||0);
+    if(!S.window)S.window=defWindow();
+    if(!S.window[kind])S.window[kind]=kind==='spot'?[3,30]:[30,300];
+    S.window[kind][idx]=n; render();
   },
   clearAll(){
     if(!confirm('Clear all samples and settings? This cannot be undone.'))return;
