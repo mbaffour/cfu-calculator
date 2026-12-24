@@ -232,6 +232,34 @@ await test('the same for Delete sample and delete replicate in the Replicates vi
   eq(await page.evaluate(() => S.samples[0].reps.length), 2, 'replicates');
 });
 
+// CAL-V1-03 — once focus has left, a box shows what is stored, not what was typed.
+await test('a dilution typed in another form is shown as the stored exponent', async (page) => {
+  const box = page.locator('#samples input[aria-label^="Dilution exponent"]');
+  await box.fill('6'); await box.press('Tab');
+  for (const typed of ['-6', '1000000', '1e-6', ' 6 ']) {
+    await box.fill(typed); await page.mouse.click(1200, 120);
+    await page.waitForTimeout(150);
+    eq(await box.inputValue(), '6', 'box after typing ' + JSON.stringify(typed));
+  }
+});
+await test('a sample name cleared to nothing comes back', async (page) => {
+  for (const view of ['quick', 'full']) {
+    await page.evaluate((v) => APP.set('view', v), view);
+    const name = page.locator('#samples input[aria-label="Sample name"]');
+    await name.fill(''); await page.mouse.click(1200, 120);
+    await page.waitForTimeout(150);
+    eq(await name.inputValue(), 'Sample 1', 'name box, ' + view);
+  }
+});
+await test('a count box left holding "40e" is blanked, as the stored count is', async (page) => {
+  await page.click(COUNT); await page.keyboard.type('40'); await page.keyboard.press('Tab');
+  await page.click(COUNT); await page.keyboard.press('End'); await page.keyboard.type('e');
+  await page.mouse.click(1200, 120);
+  await page.waitForTimeout(150);
+  eq(await stored(page), null, 'stored count');
+  eq(await page.$eval(COUNT, (e) => e.validity.badInput), false, 'the box still shows text that is not stored');
+});
+
 await browser.close();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

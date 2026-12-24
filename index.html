@@ -615,7 +615,8 @@ function patchEl(x,y){
   if(x.nodeName==='INPUT'){
     // the value PROPERTY is what the user sees; it stops following the attribute once edited
     if(x.type==='checkbox'){ if(x.checked!==y.checked)x.checked=y.checked; }
-    else if(x.value!==y.value)x.value=y.value;
+    // (a number box holding unreadable text such as "40e" also reports "", so it is reset by its badInput flag)
+    else if(x.value!==y.value||(x.type==='number'&&x.validity&&x.validity.badInput))x.value=y.value;
     return;
   }
   patchKids(x,y);
@@ -828,6 +829,9 @@ function watchPage(){
   ['pointerup','mouseup','pointercancel','dragend','contextmenu','keydown'].forEach(t=>document.addEventListener(t,release,true));
   document.addEventListener('mousemove',e=>{ if(e.buttons===0)release(); },true);
   window.addEventListener('blur',release);
+  // a typed-in row is patched even if its markup did not change (see patchEl),
+  // so its boxes go back to showing what is stored
+  document.addEventListener('input',e=>{ for(let n=e.target;n;n=n.parentNode)n._h=null; },true);
 }
 function render(force){
   if(_held){ _due=!!(_due||force); save(); return; }
