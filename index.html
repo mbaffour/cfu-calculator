@@ -475,6 +475,55 @@ function repFlag(r){
 
 // ── rendering ─────────────────────────────────────────────────────────
 const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+// Every change re-renders from state, but the page must not be rebuilt: a
+// rebuild destroys the focused field (Tab then lands on <body> and the next Tab
+// starts at the top of the page) and any button the user is part-way through
+// clicking (the click is swallowed). So the new markup is patched into the
+// existing DOM — same elements stay, only differing attributes, text and input
+// values change. Elements are matched by position and tag, which is enough
+// here because the markup is regenerated whole from state each time.
+function setHtml(el,html){
+  let t=null;
+  if(el.firstChild&&typeof document.createElement==='function'){
+    try{ t=document.createElement('template'); }catch(e){ t=null; }
+  }
+  if(!t||!t.content){ el.innerHTML=html; return; }   // first render (or no DOM): plain set
+  t.innerHTML=html;
+  patchKids(el,t.content);
+}
+function patchKids(a,b){
+  const nb=Array.from(b.childNodes);
+  nb.forEach((y,i)=>{
+    const x=a.childNodes[i];
+    if(!x){ a.appendChild(y); return; }
+    if(x.nodeType!==y.nodeType||x.nodeName!==y.nodeName){ a.replaceChild(y,x); return; }
+    if(y.nodeType!==1){ if(x.nodeValue!==y.nodeValue)x.nodeValue=y.nodeValue; return; }
+    patchEl(x,y);
+  });
+  while(a.childNodes.length>nb.length)a.removeChild(a.lastChild);
+}
+// A big sheet would make a full patch slow (every edit re-walks every row), so
+// a row or sample block whose new markup is byte-identical to what was last
+// patched in is skipped. Never skipped when it holds the focused field, or when
+// render(true) asks for a full refresh (a rejected entry must be put back).
+let _force=false;
+function patchEl(x,y){
+  const unit=y.nodeName==='TR'||(y.nodeName==='DIV'&&y.classList.contains('sample'));
+  if(unit){
+    const h=y.outerHTML;
+    if(!_force&&x._h===h&&!x.contains(document.activeElement))return;
+    x._h=h;
+  }
+  Array.from(x.attributes).forEach(at=>{ if(!y.hasAttribute(at.name))x.removeAttribute(at.name); });
+  Array.from(y.attributes).forEach(at=>{ if(x.getAttribute(at.name)!==at.value)x.setAttribute(at.name,at.value); });
+  if(x.nodeName==='INPUT'){
+    // the value PROPERTY is what the user sees; it stops following the attribute once edited
+    if(x.type==='checkbox'){ if(x.checked!==y.checked)x.checked=y.checked; }
+    else if(x.value!==y.value)x.value=y.value;
+    return;
+  }
+  patchKids(x,y);
+}
 function modeChips(mode,onFnPrefix){
   return `<span class="chips" role="group" aria-label="Count mode">
     <button type="button" class="chip sm ${mode==='plate'?'on':''}" aria-pressed="${mode==='plate'}"
@@ -486,7 +535,7 @@ function modeChips(mode,onFnPrefix){
   </span>`;
 }
 function renderSettings(){
-  document.getElementById('settings').innerHTML=`
+  setHtml(document.getElementById('settings'),`
     <div class="f"><label for="set-name">Experiment</label>
       <input type="text" id="set-name" value="${esc(S.name)}" placeholder="e.g. Kill curve day 3" style="min-width:200px"
         onchange="APP.set('name',this.value)"></div>
@@ -524,14 +573,14 @@ function renderSettings(){
         onchange="APP.set('defVolUl',Math.max(1,+this.value||100))"></div>
     <p class="hint" style="flex-basis:100%;margin:0">Conventional range (adjust as needed) — 30–300 CFU
       per plate is the standard countable range (Sutton, S., J. Validation Technology 17(3):42-46, 2011),
-      spot assays at 3–30.</p>`;
+      spot assays at 3–30.</p>`);
 }
 // Quick view: one row per sample — name, colonies, dilution, volume, CFU/mL.
 // Rows edit the sample's FIRST replicate; a sample carrying more replicates
 // shows its mean here and is edited in the Replicates view.
 function renderQuick(){
   const el=document.getElementById('samples');
-  if(!S.samples.length){ el.innerHTML='<div class="empty">No samples yet — add one below.</div>'; return; }
+  if(!S.samples.length){ setHtml(el,'<div class="empty">No samples yet — add one below.</div>'); return; }
   const rows=S.samples.map(s=>{
     const r=s.reps[0];
     const multi=s.reps.length>1;
@@ -568,19 +617,19 @@ function renderQuick(){
       <td><button class="btn sm dn" title="Delete sample" aria-label="Delete ${esc(s.name)}" onclick="APP.delSample('${s.id}')">✕</button></td>
     </tr>`;
   }).join('');
-  el.innerHTML=`<div class="sample"><div class="tblwrap"><table class="quick">
+  setHtml(el,`<div class="sample"><div class="tblwrap"><table class="quick">
     <thead><tr><th scope="col">Sample</th><th scope="col">Colonies</th><th scope="col">${dilHeaderLabel(S.factor)}</th><th scope="col">Vol <span class="u">(µL)</span></th>
         <th scope="col">Mode</th><th scope="col" class="num"><span class="u">CFU/mL</span></th><th scope="col">Flag</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
     <tbody>${rows}</tbody>
   </table></div>
   <p class="hint" style="margin-top:8px">Enter in a colonies box adds the next row. Zero colonies reports the
-    detection limit; switch to <b>Replicates</b> for multiple plates per sample and mean ± SD.</p></div>`;
+    detection limit; switch to <b>Replicates</b> for multiple plates per sample and mean ± SD.</p></div>`);
 }
 function renderSamples(){
   if(S.view==='quick'){ renderQuick(); return; }
   const el=document.getElementById('samples');
-  if(!S.samples.length){ el.innerHTML='<div class="empty">No samples yet — add one below.</div>'; return; }
-  el.innerHTML=S.samples.map(s=>{
+  if(!S.samples.length){ setHtml(el,'<div class="empty">No samples yet — add one below.</div>'); return; }
+  setHtml(el,S.samples.map(s=>{
     const c=sampleCalc(s);
     const rows=s.reps.map((r,i)=>{
       const cfu=(r.tntc||r.excl||r.colonies==null)?NaN:cfuOf(r.colonies,r.k,S.factor,r.volUl);
@@ -625,7 +674,7 @@ function renderSamples(){
         <tbody>${rows}</tbody>
       </table></div>
     </div>`;
-  }).join('');
+  }).join(''));
 }
 function renderSummary(){
   const el=document.getElementById('summary');
@@ -652,13 +701,13 @@ function renderSummary(){
       <td class="note">${notes.join('; ')}</td>
     </tr>`;
   }).join('');
-  el.innerHTML=`<table class="sumtbl">
+  setHtml(el,`<table class="sumtbl">
     <thead><tr><th scope="col">Sample</th><th scope="col" class="num">n</th><th scope="col" class="num">Mean CFU/mL</th>
         <th scope="col" class="num">SD</th><th scope="col" class="num">CV%</th><th scope="col">Note</th></tr></thead>
     <tbody>${body||'<tr><td colspan="6" style="color:var(--text3)">No samples.</td></tr>'}</tbody>
-  </table>`;
+  </table>`);
 }
-function render(){ renderSettings(); renderSamples(); renderSummary(); save(); }
+function render(force){ _force=!!force; try{ renderSettings(); renderSamples(); renderSummary(); }finally{ _force=false; } save(); }
 
 // ── exports ───────────────────────────────────────────────────────────
 function baseName(){
@@ -734,11 +783,11 @@ window.APP={
     const r=repById(s,rid); if(!r)return;
     if(k==='colonies'){
       const p=parseCount(v);
-      if(p.error){ toast(p.error); render(); return; }
+      if(p.error){ toast(p.error); render(true); return; }
       r.colonies=p.value;
     }else if(k==='k'){
       const p=parseDilution(v,S.factor);
-      if(p.error){ toast(p.error); render(); return; }
+      if(p.error){ toast(p.error); render(true); return; }
       r.k=p.k;
     }else if(k==='volUl'){ r.volUl=Math.max(1,+v||r.volUl); }
     else if(k==='mode'){ r.mode=(v==='spot')?'spot':'plate'; }

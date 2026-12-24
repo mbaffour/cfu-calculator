@@ -1,0 +1,103 @@
+// Browser smoke test for the calculator's page behaviour: keyboard focus, clicks
+// after an edit, the Default vol / New replicate mode settings, phone width.
+// The node suite (run.mjs) cannot see any of this because it never has a DOM.
+//
+// Run with: node tests/ui.mjs [path/to/index.html]
+// Needs Playwright with a Chromium build. The app is dependency-free, so this
+// test finds Playwright without a package.json: set PW_DIR to a folder whose
+// node_modules holds it (default: the current directory). If Playwright or its
+// browser is missing the test SKIPS (exit 0, and says so) — unless CI=1, where
+// a skip is a failure, so a CI run can never pass without having run this.
+// It opens the page over file:// (the app works from there), so it needs no
+// server and no port.
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const htmlPath = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.html'));
+const url = pathToFileURL(htmlPath).href;
+
+function skip(why) {
+  console.log('ui.mjs: SKIPPED — ' + why);
+  process.exit(process.env.CI ? 1 : 0);
+}
+let chromium;
+try {
+  const req = createRequire(path.join(path.resolve(process.env.PW_DIR || process.cwd()), 'x.js'));
+  ({ chromium } = req('playwright'));
+} catch (e) { skip('Playwright not found (set PW_DIR to a folder whose node_modules has it): ' + e.message.split('\n')[0]); }
+let browser;
+try { browser = await chromium.launch(); } catch (e) { skip('Chromium could not start: ' + e.message.split('\n')[0]); }
+
+let pass = 0, fail = 0;
+async function test(name, fn, viewport) {
+  const ctx = await browser.newContext({ viewport: viewport || { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  try {
+    await page.goto(url);
+    await fn(page);
+    if (errors.length) throw new Error('page error: ' + errors[0]);
+    pass++; console.log('  ok - ' + name);
+  } catch (e) { fail++; console.log('  FAIL - ' + name + '\n    ' + String(e.message).split('\n')[0]); }
+  await ctx.close();
+}
+function eq(a, b, msg) { if (a !== b) throw new Error((msg || 'expected') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); }
+function ok(c, msg) { if (!c) throw new Error(msg); }
+
+console.log('calculator — tests/ui.mjs (' + path.basename(path.dirname(htmlPath)) + ')');
+const title = await (async () => { const c = await browser.newContext(); const p = await c.newPage(); await p.goto(url); const t = await p.title(); await c.close(); return t; })();
+const NOUN = title.startsWith('PFU') ? 'Plaques' : 'Colonies';
+const COUNT = `#samples input[aria-label^="${NOUN}"]`;
+const active = (page) => page.evaluate(() => { const a = document.activeElement; if (!a || a === document.body) return 'BODY'; return a.getAttribute('aria-label') || a.id || a.textContent.trim().slice(0, 40) || a.nodeName; });
+
+// CAL-R1-01 — an edit must not throw keyboard focus (or a click) away.
+await test('Tab after typing a count moves to the next field (quick table)', async (page) => {
+  await page.click(COUNT); await page.keyboard.type('40'); await page.keyboard.press('Tab');
+  ok((await active(page)).startsWith('Dilution exponent'), 'focus after Tab was ' + (await active(page)));
+  await page.keyboard.type('6'); await page.keyboard.press('Tab');
+  ok((await active(page)).startsWith('Volume'), 'focus after second Tab was ' + (await active(page)));
+  await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Shift+Tab');
+  ok((await active(page)).startsWith(NOUN), 'Shift+Tab went to ' + (await active(page)));
+  eq(await page.evaluate(() => S.samples[0].reps[0].k), 6, 'exponent typed');
+});
+await test('a click right after an edit still lands (Spot chip after typing a count)', async (page) => {
+  await page.click(COUNT); await page.keyboard.type('40');
+  await page.click('#samples .chip:has-text("Spot")');
+  eq(await page.evaluate(() => S.samples[0].reps[0].mode), 'spot', 'mode after click');
+  eq(await page.evaluate(() => S.samples[0].reps[0].plaques ?? S.samples[0].reps[0].colonies), 40, 'count kept');
+});
+await test('Tab after editing a settings field moves to the next setting', async (page) => {
+  await page.fill('#set-name', 'Run 1'); await page.keyboard.press('Tab');
+  eq(await active(page), 'set-date', 'focus after experiment name');
+  await page.fill('#set-factor', '5'); await page.keyboard.press('Tab');
+  const a = await page.evaluate(() => { const e = document.activeElement; return e.closest('#settings') ? e.textContent.trim() : 'outside: ' + e.nodeName; });
+  eq(a, 'Plate', 'focus after dilution factor');
+});
+await test('Tab works the same in the Replicates view', async (page) => {
+  await page.click('#settings .chip:has-text("Replicates")');
+  await page.click(COUNT); await page.keyboard.type('40'); await page.keyboard.press('Tab');
+  ok((await active(page)).startsWith('Dilution exponent'), 'focus after Tab was ' + (await active(page)));
+});
+await test('Enter in a count adds a row and focuses its count box', async (page) => {
+  await page.click(COUNT); await page.keyboard.type('40'); await page.keyboard.press('Enter');
+  eq(await page.evaluate(() => S.samples.length), 2, 'sample count');
+  eq(await page.evaluate(() => document.activeElement.id), await page.evaluate(() => 'qc-' + S.samples[1].id), 'focused element');
+});
+
+// CAL-R1-05 / 06 — phone width.
+await test('no sideways page scroll at 390 px, and the titer is on screen next to the count', async (page) => {
+  const w = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+  ok(w[0] <= w[1], 'page scrolls sideways: scrollWidth ' + w[0] + ' > clientWidth ' + w[1]);
+  await page.click(COUNT); await page.keyboard.type('55'); await page.keyboard.press('Tab');
+  const box = await page.evaluate(() => { const r = document.querySelector('#samples td.num').getBoundingClientRect(); return [r.left, r.right]; });
+  ok(box[0] >= 0 && box[1] <= 390, 'titer cell spans ' + Math.round(box[0]) + '..' + Math.round(box[1]) + ' px, outside the 390 px screen');
+  const txt = await page.evaluate(() => document.querySelector('#samples td.num').textContent.trim());
+  ok(/×10/.test(txt), 'titer text: ' + txt);
+}, { width: 390, height: 844 });
+
+await browser.close();
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
