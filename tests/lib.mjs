@@ -20,7 +20,9 @@ const EXPORT_NAMES = [
   'sci', 'parseCount', 'parseDilution', 'dosDateTime', 'csvCell', 'zip', 'crc32',
   'enc', 'buildXlsx', '_sheetXml', '_xmlEsc', '_colName', 'defRep', 'defState',
   'defWindow', 'sampleCalc', 'repFlag', 'rawRows', 'sumRows', 'toCsv', 'load',
-  'save', 'LS_KEY',
+  'save', 'LS_KEY', 'parseVolume', 'parseFactor', 'normState', 'newRep', 'csvFile',
+  'FOLD_THRESHOLD', 'K_MAX', 'K_WARN', 'SPOT_VOL_WARN', 'APP_VERSION', 'SD_TYPE',
+  'APP',
 ];
 
 export function loadApp(htmlPath) {
@@ -54,8 +56,12 @@ export function loadApp(htmlPath) {
       clear: () => store.clear(),
     };
   })();
+  // One persistent fake element per id, so a test can read back what the app
+  // wrote (e.g. the toast text) after calling a handler.
+  const els = new Map();
   const fakeEl = () => ({
     style: {},
+    textContent: '',
     innerHTML: '',
     classList: { add() {}, remove() {} },
     setAttribute() {},
@@ -73,21 +79,27 @@ export function loadApp(htmlPath) {
     JSON,
     Date,
     localStorage: fakeStorage,
+    // The app reaches its own handlers as `APP` inside inline code, which in a
+    // browser is window.APP; here `window` is the sandbox global itself.
+    setTimeout: () => 0,
+    clearTimeout: () => {},
     document: {
-      getElementById: () => fakeEl(),
+      getElementById: (id) => { if (!els.has(id)) els.set(id, fakeEl()); return els.get(id); },
       createElement: () => ({ click() {}, href: '', download: '' }),
     },
     URL: { createObjectURL: () => 'blob:fake' },
     Blob: class { constructor() {} },
-    window: {},
     confirm: () => true,
     globalThis: undefined, // filled in below
   };
   sandbox.globalThis = sandbox;
+  sandbox.window = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(code + '\n' + hookLines, sandbox, { filename: htmlPath });
 
   const hook = sandbox.__hook;
   if (!hook) throw new Error('Test hook was not populated — check EXPORT_NAMES against ' + htmlPath);
+  hook.__doc = sandbox.document;
+  hook.__ls = sandbox.localStorage;
   return hook;
 }

@@ -53,7 +53,7 @@ input[type=date]{font-family:var(--mono)}
 .sample{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin-bottom:14px}
 .sample-hd{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px}
 .sample-hd input[type=text]{font-weight:600;min-width:180px;flex:1;max-width:340px}
-.tblwrap{overflow-x:auto}
+.tblwrap{overflow-x:auto;position:relative}
 table{border-collapse:collapse;width:100%;font-size:.85rem}
 th{font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text3);
   text-align:left;padding:5px 10px;border-bottom:1px solid var(--border)}
@@ -89,6 +89,53 @@ footer{margin-top:40px;color:var(--text3);font-size:.78rem}
 footer a{color:var(--accent)}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
   clip:rect(0,0,0,0);white-space:nowrap;border:0}
+/* Phone width: the quick table's eight columns are ~720 px wide, which pushed the
+   titer (the answer) off-screen inside a sideways-scrolling card. Stack each
+   row as a small grid instead: name + delete, count / dilution / volume,
+   mode + titer, then any flag. The labels move from the hidden header row into
+   each cell (data-label); .u-free text, so the micro sign is never uppercased. */
+@media (max-width:640px){
+  .wrap{padding:16px 12px 80px}
+  table.quick,table.quick tbody{display:block}
+  table.quick thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+  table.quick tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 8px;
+    padding:10px 0;border-bottom:1px solid var(--border)}
+  table.quick tr:last-child{border-bottom:none}
+  table.quick td{display:block;padding:0;border:none;min-width:0}
+  table.quick td[data-label]::before{content:attr(data-label);display:block;font-size:.66rem;
+    font-weight:700;letter-spacing:.04em;color:var(--text3);margin-bottom:2px;text-transform:none;text-align:left}
+  table.quick td:nth-child(1){grid-column:1/3;grid-row:1}
+  table.quick td:nth-child(8){grid-column:3;grid-row:1;justify-self:end;align-self:end}
+  table.quick td:nth-child(2){grid-column:1;grid-row:2}
+  table.quick td:nth-child(3){grid-column:2;grid-row:2}
+  table.quick td:nth-child(4){grid-column:3;grid-row:2}
+  table.quick td:nth-child(5){grid-column:1;grid-row:3}
+  table.quick td:nth-child(6){grid-column:2/4;grid-row:3;text-align:left}
+  table.quick td:nth-child(7){grid-column:1/-1;grid-row:4}
+  table.quick td:empty{display:none}
+  table.quick td input[type=number]{width:100%}
+  /* the Replicates tables get the same treatment (10 columns) */
+  table.reps,table.reps tbody{display:block}
+  table.reps thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+  table.reps tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 8px;
+    padding:10px 0;border-bottom:1px solid var(--border)}
+  table.reps tr:last-child{border-bottom:none}
+  table.reps td{display:block;padding:0;border:none;min-width:0;text-align:left!important}
+  table.reps td[data-label]::before{content:attr(data-label);display:block;font-size:.66rem;
+    font-weight:700;letter-spacing:.04em;color:var(--text3);margin-bottom:2px;text-transform:none}
+  table.reps td:nth-child(1){grid-column:1;grid-row:1}
+  table.reps td:nth-child(10){grid-column:3;grid-row:1;justify-self:end;align-self:end}
+  table.reps td:nth-child(2){grid-column:1;grid-row:2}
+  table.reps td:nth-child(3){grid-column:2;grid-row:2}
+  table.reps td:nth-child(4){grid-column:3;grid-row:2}
+  table.reps td:nth-child(5){grid-column:1;grid-row:3}
+  table.reps td:nth-child(6){grid-column:2;grid-row:3}
+  table.reps td:nth-child(7){grid-column:3;grid-row:3}
+  table.reps td:nth-child(8){grid-column:1/3;grid-row:4}
+  table.reps td:nth-child(9){grid-column:3;grid-row:4;align-self:end}
+  table.reps td input[type=number]{width:100%}
+  .sumtbl td.num{white-space:nowrap}
+}
 </style>
 </head>
 <body>
@@ -503,25 +550,25 @@ function renderQuick(){
     const dis=multi?' disabled title="This sample has replicates — edit them in the Replicates view"':'';
     const rmode=r?r.mode:S.mode;
     return `<tr>
-      <td><input type="text" value="${esc(s.name)}" style="min-width:130px;width:100%" aria-label="Sample name" onchange="APP.sampleName('${s.id}',this.value)">${moreNote}</td>
-      <td><input type="number" min="0" step="1" placeholder="—" id="qc-${s.id}" value="${r&&r.colonies!=null?r.colonies:''}"${dis}
+      <td data-label="Sample"><input type="text" value="${esc(s.name)}" style="min-width:130px;width:100%" aria-label="Sample name" onchange="APP.sampleName('${s.id}',this.value)">${moreNote}</td>
+      <td data-label="Colonies"><input type="number" min="0" step="1" placeholder="—" id="qc-${s.id}" value="${r&&r.colonies!=null?r.colonies:''}"${dis}
         aria-label="Colonies, ${esc(s.name)}"
         onchange="APP.q('${s.id}','colonies',this.value)"
         onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();APP.qAdd();}"></td>
-      <td><input type="text" inputmode="numeric" value="${r?r.k:5}" style="width:4.5em"${dis}
+      <td data-label="Dilution"><input type="text" inputmode="numeric" value="${r?r.k:5}" style="width:4.5em"${dis}
         aria-label="Dilution exponent, ${esc(s.name)}"
         onchange="APP.q('${s.id}','k',this.value)">
         <span class="dil">${dilLabel(r?r.k:5,S.factor)}</span></td>
-      <td><input type="number" min="1" step="1" value="${r?r.volUl:S.defVolUl}"${dis}
+      <td data-label="Vol (µL)"><input type="number" min="1" step="1" value="${r?r.volUl:S.defVolUl}"${dis}
         aria-label="Volume in microliters, ${esc(s.name)}"
         onchange="APP.q('${s.id}','volUl',this.value)"></td>
-      <td>${dis?`<span class="dil">${rmode==='spot'?'Spot':'Plate'}</span>`:modeChips(rmode,`APP.q('${s.id}','mode',`)}</td>
-      <td class="num cfu">${cfuTxt}</td>
+      <td data-label="Mode">${dis?`<span class="dil">${rmode==='spot'?'Spot':'Plate'}</span>`:modeChips(rmode,`APP.q('${s.id}','mode',`)}</td>
+      <td class="num cfu" data-label="CFU/mL">${cfuTxt}</td>
       <td>${fl.txt?`<span class="flag ${fl.cls}">${fl.txt}</span>`:''}</td>
       <td><button class="btn sm dn" title="Delete sample" aria-label="Delete ${esc(s.name)}" onclick="APP.delSample('${s.id}')">✕</button></td>
     </tr>`;
   }).join('');
-  el.innerHTML=`<div class="sample"><div class="tblwrap"><table>
+  el.innerHTML=`<div class="sample"><div class="tblwrap"><table class="quick">
     <thead><tr><th scope="col">Sample</th><th scope="col">Colonies</th><th scope="col">${dilHeaderLabel(S.factor)}</th><th scope="col">Vol <span class="u">(µL)</span></th>
         <th scope="col">Mode</th><th scope="col" class="num"><span class="u">CFU/mL</span></th><th scope="col">Flag</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
     <tbody>${rows}</tbody>
@@ -539,25 +586,25 @@ function renderSamples(){
       const cfu=(r.tntc||r.excl||r.colonies==null)?NaN:cfuOf(r.colonies,r.k,S.factor,r.volUl);
       const fl=repFlag(r);
       return `<tr class="${(r.tntc||r.excl)?'off':''}">
-        <td class="num">${i+1}</td>
-        <td><input type="number" min="0" step="1" placeholder="—" value="${r.colonies==null?'':r.colonies}"
+        <td class="num" data-label="Rep">${i+1}</td>
+        <td data-label="Colonies"><input type="number" min="0" step="1" placeholder="—" value="${r.colonies==null?'':r.colonies}"
           aria-label="Colonies, ${esc(s.name)} replicate ${i+1}"
           ${r.tntc?'disabled':''} onchange="APP.rep('${s.id}','${r.id}','colonies',this.value)"></td>
-        <td><input type="text" inputmode="numeric" value="${r.k}" style="width:4.5em"
+        <td data-label="Dilution"><input type="text" inputmode="numeric" value="${r.k}" style="width:4.5em"
           aria-label="Dilution exponent, ${esc(s.name)} replicate ${i+1}"
           onchange="APP.rep('${s.id}','${r.id}','k',this.value)">
           <span class="dil">${dilLabel(r.k,S.factor)}</span></td>
-        <td><input type="number" min="1" step="1" value="${r.volUl}"
+        <td data-label="Vol (µL)"><input type="number" min="1" step="1" value="${r.volUl}"
           aria-label="Volume in microliters, ${esc(s.name)} replicate ${i+1}"
           onchange="APP.rep('${s.id}','${r.id}','volUl',this.value)"></td>
-        <td>${modeChips(r.mode,`APP.rep('${s.id}','${r.id}','mode',`)}</td>
-        <td style="text-align:center"><input type="checkbox" ${r.tntc?'checked':''}
+        <td data-label="Mode">${modeChips(r.mode,`APP.rep('${s.id}','${r.id}','mode',`)}</td>
+        <td style="text-align:center" data-label="TNTC"><input type="checkbox" ${r.tntc?'checked':''}
           aria-label="Too numerous to count, ${esc(s.name)} replicate ${i+1}"
           onchange="APP.rep('${s.id}','${r.id}','tntc',this.checked)"></td>
-        <td style="text-align:center"><input type="checkbox" ${r.excl?'checked':''}
+        <td style="text-align:center" data-label="Excl"><input type="checkbox" ${r.excl?'checked':''}
           aria-label="Exclude, ${esc(s.name)} replicate ${i+1}"
           onchange="APP.rep('${s.id}','${r.id}','excl',this.checked)"></td>
-        <td class="num cfu">${(isFinite(cfu)&&cfu>0)?sci(cfu):(r.colonies===0&&!r.tntc&&!r.excl?'0':'—')}</td>
+        <td class="num cfu" data-label="CFU/mL">${(isFinite(cfu)&&cfu>0)?sci(cfu):(r.colonies===0&&!r.tntc&&!r.excl?'0':'—')}</td>
         <td><span class="flag ${fl.cls}">${fl.txt}</span></td>
         <td><button class="btn sm dn" title="Delete replicate" aria-label="Delete replicate ${i+1} of ${esc(s.name)}" onclick="APP.delRep('${s.id}','${r.id}')">✕</button></td>
       </tr>`;
@@ -572,7 +619,7 @@ function renderSamples(){
         <button class="btn sm" onclick="APP.addRep('${s.id}')">＋ Replicate</button>
         <button class="btn sm dn" onclick="APP.delSample('${s.id}')">Delete sample</button>
       </div>
-      <div class="tblwrap"><table>
+      <div class="tblwrap"><table class="reps">
         <thead><tr><th scope="col" class="num">Rep</th><th scope="col">Colonies</th><th scope="col">${dilHeaderLabel(S.factor)}</th><th scope="col">Vol <span class="u">(µL)</span></th>
             <th scope="col">Mode</th><th scope="col">TNTC</th><th scope="col">Excl</th><th scope="col" class="num"><span class="u">CFU/mL</span></th><th scope="col">Flag</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>${rows}</tbody>
