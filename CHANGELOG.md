@@ -2,6 +2,35 @@
 
 All notable changes to this project are documented here.
 
+## 1.3.2 — 2026-12
+
+Loop-2026-12 review round 3 (finding ids CAL-V2-nn and CAL-V1-nn, from the checks
+of 1.3.1 and 1.3.0). The twin repo carries the identical change.
+
+Numbers change: only in which volume a new row starts with, after a Default vol
+entry that does not change the value (for example "100.0" when it is already
+100). With the previous row at 10 µL, the new row is now 10 µL like it, where
+1.3.1 gave 100 µL: 55 colonies at 10⁻⁶ in that row read 5.50×10⁹, not 5.50×10⁸.
+No formula, statistic, window, export column or saved data changes.
+
+### Fixed
+
+- **Text typed into the next box is no longer overwritten (P2, introduced in
+  1.3.1).** A key pressed before the held redraw had run could be wiped by it:
+  typing 7 then 3 could store 3, with no message. (CAL-V2-01)
+- **Undo survives a later message (P3).** If pressing Undo also committed a
+  refused entry, the message replaced the button and the row could not be
+  restored. The message now appears on its own line above Undo. Only the button,
+  not the whole box, now takes the pointer. (CAL-V2-02)
+- **A faded Undo button can no longer be focused or pressed (P3).** (CAL-V1-05)
+- **A setting that does not change no longer changes the next row (P3).** Pressing
+  the mode already selected, or retyping the same Default vol, made the next new
+  row take the default instead of inheriting the previous row. (CAL-V1-07)
+- **The Summary row stays short at phone width (P3).** A long note stacked one word
+  per line. The table still scrolls sideways inside its card. (CAL-V1-06)
+- **An empty count box given `40e` is blanked (P3).** 1.3.1 did this only for a box
+  that already held a count. (CAL-V1-03)
+
 ## 1.3.1 — 2026-12
 
 Loop-2026-12 review round 2 (finding ids CAL-V1-nn, from the check of 1.3.0).
@@ -20,7 +49,7 @@ identical change.
   the row that moved up. Focus now goes to that row, where Enter does nothing and
   Tab carries on. (CAL-V1-02)
 - **Boxes show what is stored (P2).** A dilution typed as `-6` or `1e-6`, a cleared
-  sample name, or a count left as `40e` stayed on screen after the box lost focus.
+  sample name, or a filled count box left as `40e` stayed on screen after the box lost focus.
   (CAL-V1-03)
 - **The "ambiguous dilution" message only suggests entries that are accepted (P2).**
   It could suggest `1e-100` or `1e-16` (factor 2), which were then refused. Which
