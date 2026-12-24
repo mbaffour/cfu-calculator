@@ -300,6 +300,36 @@ await test('a dilution refused on Enter is put back in the box that still has fo
   ok((await active(page)).startsWith('Dilution exponent'), 'focus moved: ' + (await active(page)));
 });
 
+// CAL-V2-02 — the press on Undo also commits the box being edited; a refusal must not take Undo away.
+for (const [width, height] of [[1280, 800], [390, 844]]) {
+  await test(`Undo survives the refusal of the entry its own press commits (${width} px)`, async (page) => {
+    await setup(page, 'quick', false);
+    await page.locator('#samples button[title="Delete sample"]').last().click();
+    await page.locator(COUNT).first().click(); await page.keyboard.type('12.7');
+    await page.waitForTimeout(350);   // the toast has slid in
+    const undo = page.locator('#toast button');
+    const at = await undo.boundingBox();
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2); await page.mouse.down();
+    const text = await page.textContent('#toast');
+    ok(/whole number/.test(text) && /Deleted/.test(text), 'toast during the press: ' + text);
+    const now = await undo.boundingBox();
+    ok(Math.abs(now.x - at.x) <= 1 && Math.abs(now.y - at.y) <= 1, 'Undo moved: ' + JSON.stringify([at, now]));
+    await page.mouse.up();
+    await page.waitForTimeout(150);
+    eq(await page.evaluate(() => S.samples.length), 3, 'samples after Undo');
+    eq(await stored(page), null, 'the refused count');
+    eq(await undo.count(), 0, 'Undo buttons left');
+  }, { width, height });
+}
+await test('once the Undo toast has faded, a later message does not bring the button back', async (page) => {
+  await setup(page, 'quick', false);
+  await page.locator('#samples button[title="Delete sample"]').last().click();
+  await page.evaluate(() => document.getElementById('toast').classList.remove('show'));   // as its timer does
+  await page.locator(COUNT).first().click(); await page.keyboard.type('12.7'); await page.keyboard.press('Tab');
+  ok(/whole number/.test(await page.textContent('#toast')), 'toast: ' + (await page.textContent('#toast')));
+  eq(await page.locator('#toast button').count(), 0, 'Undo buttons');
+});
+
 await browser.close();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

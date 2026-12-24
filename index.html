@@ -83,9 +83,10 @@ tr.off td.cfu{text-decoration:line-through}
 .empty{color:var(--text3);padding:18px;text-align:center;border:1px dashed var(--border2);border-radius:10px}
 #toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(20px);opacity:0;
   background:var(--text);color:var(--bg);padding:8px 18px;border-radius:8px;font-size:.85rem;
-  pointer-events:none;transition:all .25s}
+  pointer-events:none;transition:all .25s;text-align:center}
+#toast .msg:not(:empty){margin-bottom:4px}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
-#toast.show.act{pointer-events:auto}
+#toast.show.act button{pointer-events:auto}
 footer{margin-top:40px;color:var(--text3);font-size:.78rem}
 footer a{color:var(--accent)}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
@@ -886,10 +887,15 @@ function toCsv(rows){ return rows.map(r=>r.map(csvCell).join(',')).join('\r\n');
 function csvFile(rows){ return '\uFEFF'+toCsv(rows); }
 function toast(msg,undo){
   const t=document.getElementById('toast');
-  if(undo){ t.innerHTML=esc(msg)+' <button type="button" class="btn sm" onclick="APP.undo()">Undo</button>'; t.classList.add('act'); }
+  // While Undo is on offer, a later message (a refused entry, committed by the very
+  // press on Undo) goes on its own line above it: the button is neither replaced nor
+  // moved, so that press still lands.
+  const line=!undo&&_undo&&t.firstElementChild&&t.classList.contains('show')?t.firstElementChild:null;
+  if(undo){ t.innerHTML='<div class="msg"></div>'+esc(msg)+' <button type="button" class="btn sm" onclick="APP.undo()">Undo</button>'; t.classList.add('act'); }
+  else if(line)line.textContent=msg;
   else{ t.textContent=msg; t.classList.remove('act'); }
   t.classList.add('show');
-  clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),undo?8000:2200);
+  clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),undo||line?8000:2200);
 }
 // The last deleted sample or replicate, kept so the toast's Undo can put it back.
 let _undo=null;
