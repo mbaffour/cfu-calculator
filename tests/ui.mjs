@@ -361,6 +361,15 @@ await test('a Summary row with the mixed-dilution note stays short at 390 px', a
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), 'page scrolls sideways');
 }, { width: 390, height: 844 });
 
+// CAL-V1-03, the empty box: it fires no change event, so nothing redraws it.
+await test('an empty count box given "40e" is blanked when focus leaves', async (page) => {
+  await page.click(COUNT); await page.keyboard.type('40e');
+  await page.mouse.click(1200, 120);
+  await page.waitForTimeout(150);
+  eq(await stored(page), null, 'stored count');
+  eq(await page.$eval(COUNT, (e) => e.validity.badInput), false, 'the box still shows text that is not stored');
+});
+
 await browser.close();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

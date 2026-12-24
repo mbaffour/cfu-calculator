@@ -845,6 +845,11 @@ function watchPage(){
   // so its boxes go back to showing what is stored
   document.addEventListener('input',e=>{ e.target._typing=true; for(let n=e.target;n;n=n.parentNode)n._h=null; },true);
   document.addEventListener('change',e=>{ e.target._typing=false; },true);   // runs before the box's own handler
+  // an empty number box given unreadable text ("40e") fires no change event: blank it on the way out
+  document.addEventListener('focusout',e=>{
+    const x=e.target;
+    if(x.type==='number'&&x.validity.badInput&&!x.getAttribute('value'))x.value='';
+  },true);
 }
 function render(force){
   if(_held){ _due=!!(_due||force); save(); return; }
