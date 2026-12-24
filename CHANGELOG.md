@@ -5,7 +5,8 @@ All notable changes to this project are documented here.
 ## 1.3.2 — 2026-12
 
 Loop-2026-12 review round 3 (finding ids CAL-V2-nn and CAL-V1-nn, from the checks
-of 1.3.1 and 1.3.0). The twin repo carries the identical change.
+of 1.3.1 and 1.3.0; CAL-R3-01 was numbered by the fixer). The twin repo carries the
+identical change.
 
 Numbers change: only in which volume a new row starts with, after a Default vol
 entry that does not change the value (for example "100.0" when it is already
@@ -19,7 +20,7 @@ No formula, statistic, window, export column or saved data changes.
   1.3.1).** A key pressed before the held redraw had run could be wiped by it:
   typing 7 then 3 could store 3, with no message. (CAL-V2-01)
 - **A key pressed while the mouse button is down no longer drops the press (P3,
-  introduced in 1.3.1).** It redrew the page under the pointer, so "Add sample",
+  since 1.3.0; the 1.3.1 fix did not cover it).** The page redrew under the pointer, so "Add sample",
   a mode chip or the Excl box could move away. A key now ends the wait for the
   button only once the press is over a second old (a mouse-up that never came).
   (CAL-R3-01)
