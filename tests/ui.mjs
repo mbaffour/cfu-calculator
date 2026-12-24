@@ -31,8 +31,8 @@ let browser;
 try { browser = await chromium.launch(); } catch (e) { skip('Chromium could not start: ' + e.message.split('\n')[0]); }
 
 let pass = 0, fail = 0;
-async function test(name, fn, viewport) {
-  const ctx = await browser.newContext({ viewport: viewport || { width: 1280, height: 800 } });
+async function test(name, fn, viewport, extra) {
+  const ctx = await browser.newContext({ viewport: viewport || { width: 1280, height: 800 }, ...extra });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -51,6 +51,8 @@ console.log('calculator — tests/ui.mjs (' + path.basename(path.dirname(htmlPat
 const title = await (async () => { const c = await browser.newContext(); const p = await c.newPage(); await p.goto(url); const t = await p.title(); await c.close(); return t; })();
 const NOUN = title.startsWith('PFU') ? 'Plaques' : 'Colonies';
 const COUNT = `#samples input[aria-label^="${NOUN}"]`;
+const KEY = NOUN.toLowerCase(); // the replicate field that holds the count
+const stored = (page) => page.evaluate((k) => S.samples[0].reps[0][k], KEY);
 const active = (page) => page.evaluate(() => { const a = document.activeElement; if (!a || a === document.body) return 'BODY'; return a.getAttribute('aria-label') || a.id || a.textContent.trim().slice(0, 40) || a.nodeName; });
 
 // CAL-R1-01 — an edit must not throw keyboard focus (or a click) away.
@@ -136,6 +138,75 @@ await test('no sideways page scroll at 390 px, and the titer is on screen next t
   const txt = await page.evaluate(() => document.querySelector('#samples td.num').textContent.trim());
   ok(/×10/.test(txt), 'titer text: ' + txt);
 }, { width: 390, height: 844 });
+
+// CAL-V1-01 — the press that commits an entry must still land. The redraw that
+// follows the entry adds a flag and changes column widths, so it has to wait for
+// the mouse button to come up.
+async function setup(page, view, spot) {
+  await page.evaluate(([view, spot]) => {
+    APP.addSample(); APP.addSample();
+    if (spot) S.samples.forEach((s) => { s.reps[0].mode = 'spot'; });
+    APP.set('view', view);
+  }, [view, spot]);
+}
+const titerShown = (page) => page.evaluate(() => /×10/.test(document.querySelector('#samples td.num').textContent));
+await test('the first press on "Add sample" after typing a count adds a sample (390 px)', async (page) => {
+  await page.click(COUNT); await page.keyboard.type('55');
+  await page.click('button:has-text("Add sample")');
+  eq(await page.evaluate(() => S.samples.length), 2, 'samples');
+  ok(await titerShown(page), 'the titer was not drawn after the press');
+}, { width: 390, height: 844 });
+await test('the same with a touch tap (390 px)', async (page) => {
+  await page.locator(COUNT).tap(); await page.keyboard.type('55');
+  await page.locator('button:has-text("Add sample")').tap();
+  eq(await page.evaluate(() => S.samples.length), 2, 'samples');
+  ok(await titerShown(page), 'the titer was not drawn after the tap');
+}, { width: 390, height: 844 }, { hasTouch: true });
+// [width, view, all rows Spot, typed, what is pressed next, what must then be true]
+for (const [width, view, spot, typed, label, target, want] of [
+  [640, 'quick', false, '55', 'Add sample', 'button:has-text("Add sample")', 'S.samples.length === 4'],
+  [390, 'quick', false, '55', 'delete on a later row', '#samples button[title="Delete sample"] >> nth=1', 'S.samples.length === 2'],
+  [768, 'quick', true, '55', 'delete on the last row', '#samples button[title="Delete sample"] >> nth=2', 'S.samples.length === 2'],
+  [900, 'quick', false, '0', 'Spot chip on a later row', '#samples .chip:has-text("Spot") >> nth=2', 'S.samples[2].reps[0].mode === "spot"'],
+  [1280, 'quick', true, '0', 'Plate chip', '#samples .chip:has-text("Plate") >> nth=0', 'S.samples[0].reps[0].mode === "plate"'],
+  [390, 'full', false, '0', '+ Replicate', 'button:has-text("Replicate") >> nth=-3', 'S.samples[0].reps.length === 2'],
+  [768, 'full', false, '0', 'Delete sample', 'button:has-text("Delete sample") >> nth=0', 'S.samples.length === 2'],
+  [1280, 'full', true, '55', 'Excl box', '#samples input[aria-label^="Exclude"] >> nth=0', 'S.samples[0].reps[0].excl === true'],
+]) {
+  await test(`a press after typing a count lands: ${label} (${width} px, ${view === 'full' ? 'Replicates' : 'quick table'})`, async (page) => {
+    await setup(page, view, spot);
+    await page.locator(COUNT).first().click(); await page.keyboard.type(typed);
+    await page.click(target);
+    ok(await page.evaluate(want), 'the press was lost: ' + want);
+  }, { width, height: 900 });
+}
+await test('a press that ends without a click still redraws (drag off, right click)', async (page) => {
+  await page.click(COUNT); await page.keyboard.type('55');
+  await page.mouse.move(1200, 120); await page.mouse.down();
+  eq(await stored(page), 55, 'stored while the button is down');
+  await page.mouse.move(600, 500); await page.mouse.up();
+  await page.waitForTimeout(150);
+  ok(await titerShown(page), 'no titer after the drag');
+  await page.click(COUNT); await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.press('Backspace'); await page.keyboard.type('66');
+  await page.mouse.click(1200, 120, { button: 'right' });
+  await page.mouse.click(1200, 140);
+  await page.waitForTimeout(150);
+  eq(await page.evaluate(() => document.querySelector('#samples td.num').textContent.trim()), '6.60×10⁷', 'titer after a right click');
+});
+
+await test('a press whose mouseup never arrives does not freeze the page', async (page) => {
+  const name = () => page.evaluate(() => document.querySelector('#samples input[aria-label="Sample name"]').value);
+  const stick = (v) => page.evaluate((v) => { document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })); APP.sampleName(S.samples[0].id, v); }, v);
+  await stick('A');
+  eq(await name(), 'Sample 1', 'redraw held while the button is down');
+  await page.mouse.move(300, 300); await page.mouse.move(310, 310);
+  await page.waitForTimeout(150);
+  eq(await name(), 'A', 'after the mouse moves with no button down');
+  await stick('B');
+  await page.keyboard.press('Shift');
+  await page.waitForTimeout(150);
+  eq(await name(), 'B', 'after a key press');
+});
 
 await browser.close();
 console.log(`\n${pass} passed, ${fail} failed`);

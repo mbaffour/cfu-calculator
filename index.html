@@ -811,7 +811,30 @@ function renderSummary(){
     outside the countable window are kept. Mean = arithmetic mean of the per-replicate CFU/mL values (a counted zero is a 0);
     SD = their sample standard deviation (n−1), on the same arithmetic scale; CV% = SD ÷ mean × 100. One counted replicate has no SD.</p>`);
 }
-function render(force){ _force=!!force; try{ renderSettings(); renderSamples(); renderSummary(); }finally{ _force=false; } save(); }
+// A press elsewhere commits the field being edited: its change event fires while
+// the mouse button is still down. Redrawing then moves rows and columns under the
+// pointer (a flag appears, a column widens) and the press is lost. So the state is
+// updated and saved at once, and only the redraw waits for the button to come up.
+let _held=false, _due=null;   // _due: the waiting redraw's `force` flag; null when none waits
+function release(){
+  if(!_held)return;
+  _held=false;
+  setTimeout(flushRender,0);   // runs after the click, which follows mouseup at once
+}
+function flushRender(){ if(_due!==null&&!_held)render(_due); }
+function watchPage(){
+  document.addEventListener('mousedown',e=>{ if(e.button===0)_held=true; },true);
+  // every way a press can end, including those that never send mouseup
+  ['pointerup','mouseup','pointercancel','dragend','contextmenu','keydown'].forEach(t=>document.addEventListener(t,release,true));
+  document.addEventListener('mousemove',e=>{ if(e.buttons===0)release(); },true);
+  window.addEventListener('blur',release);
+}
+function render(force){
+  if(_held){ _due=!!(_due||force); save(); return; }
+  _force=!!(force||_due); _due=null;
+  try{ renderSettings(); renderSamples(); renderSummary(); }finally{ _force=false; }
+  save();
+}
 
 // ── exports ───────────────────────────────────────────────────────────
 function baseName(){
@@ -997,6 +1020,7 @@ window.APP={
   }
 };
 
+if(document.addEventListener)watchPage();
 S=load();
 render();
 </script>

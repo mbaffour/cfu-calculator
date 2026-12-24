@@ -47,7 +47,7 @@ const SHARED_FNS = [
     'parseVolume', 'parseFactor', 'parseDilution', 'dosDateTime', 'csvCell', 'crc32', 'enc',
     'zip', 'buildXlsx', '_sheetXml', '_xmlEsc', '_colName', 'defWindow', 'defRep', 'defState',
     'normState', 'load', 'sampleCalc', 'repFlag', 'newRep', 'applyDefault',
-    'setHtml', 'patchKids', 'patchEl', 'modeChips', 'renderQuick', 'renderSamples',
+    'release', 'flushRender', 'watchPage', 'setHtml', 'patchKids', 'patchEl', 'modeChips', 'renderQuick', 'renderSamples',
     'renderSummary', 'render', 'rawRows', 'sumRows', 'toCsv', 'csvFile', 'toast', 'baseName',
   ].map((n) => [n, n]),
 ];
