@@ -5,14 +5,24 @@ All notable changes to this project are documented here.
 ## 1.3.2 — 2026-12
 
 Loop-2026-12 review round 3 (finding ids CAL-V2-nn and CAL-V1-nn, from the checks
-of 1.3.1 and 1.3.0; CAL-R3-01 was numbered by the fixer). The twin repo carries the
-identical change.
+of 1.3.1 and 1.3.0; CAL-R3-01 was numbered by the fixer; CAL-V3-nn come from the
+check of 1.3.2 itself). The twin repo carries the identical change.
 
-Numbers change: only in which volume a new row starts with, after a Default vol
-entry that does not change the value (for example "100.0" when it is already
-100). With the previous row at 10 µL, the new row is now 10 µL like it, where
-1.3.1 gave 100 µL: 55 colonies at 10⁻⁶ in that row read 5.50×10⁹, not 5.50×10⁸.
-No formula, statistic, window, export column or saved data changes.
+Numbers change: only in what a new row starts with, after an entry that does not
+change a setting.
+
+- Volume, after a Default vol retyped unchanged (for example "100.0" when it is
+  already 100). With the previous row at 10 µL, the new row is now 10 µL like it,
+  where 1.3.1 gave 100 µL: 55 colonies at 10⁻⁶ in that row read 5.50×10⁹, not
+  5.50×10⁸.
+- Counting mode, after a press on the Plate or Spot chip already selected. The
+  new row now takes the previous row's mode, where 1.3.1 gave it the selected one,
+  so its exported mode and flag can differ. After a 5 µL Spot row, with Plate
+  selected, a new row with 15 colonies is exported as spot with no flag, where
+  1.3.1 gave plate, "low". The titer is 3.00×10⁸ in both.
+
+No formula, statistic, window or default changes, no export column is added or
+removed, and saved data loads as before.
 
 ### Fixed
 
@@ -26,8 +36,9 @@ No formula, statistic, window, export column or saved data changes.
   (CAL-R3-01)
 - **Undo survives a later message (P3).** If pressing Undo also committed a
   refused entry, the message replaced the button and the row could not be
-  restored. The message now appears on its own line above Undo. Only the button,
-  not the whole box, now takes the pointer. (CAL-V2-02)
+  restored. The message now appears on its own line above Undo. While Undo is on
+  offer the whole box takes the pointer, as before, so a press on the message
+  cannot reach a control hidden under it. (CAL-V2-02, CAL-V3-01)
 - **A faded Undo button can no longer be focused or pressed (P3).** (CAL-V1-05)
 - **A setting that does not change no longer changes the next row (P3).** Pressing
   the mode already selected, or retyping the same Default vol, made the next new
