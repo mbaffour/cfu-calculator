@@ -301,6 +301,25 @@ test('parseDilution: factor != 10 — folds below 1000 that are whole powers of 
   assert.strictEqual(A.parseDilution('1024', 2).k, 10);
   assert.match(A.parseDilution('16', 2).error, /ambiguous/);    // 2^4 vs exponent 16
 });
+test('parseDilution: every entry the "ambiguous" message suggests is accepted and gives the exponent it names', () => {
+  let seen = 0;
+  for (const factor of [2, 3, 4, 5, 10]) {
+    for (let n = 10; n < A.FOLD_THRESHOLD; n++) {
+      const msg = A.parseDilution(String(n), factor).error || '';
+      if (!/ambiguous/.test(msg)) continue;
+      seen++;
+      const where = `factor ${factor}, typed ${n}: ${msg}`;
+      const fold = msg.match(/as a fold it is exponent (\d+)/);
+      const short = msg.match(/Type (\d+) for the fold/);
+      assert.strictEqual(A.parseDilution(short[1], factor).k, Number(fold[1]), where);
+      const long = msg.match(/, or (\S+) for exponent (\d+)/);
+      if (n <= A.K_MAX) assert.strictEqual(A.parseDilution(long[1], factor).k, n, where);
+      else { assert.strictEqual(long, null, where); assert.match(msg, /above the largest accepted/, where); }
+    }
+  }
+  assert.ok(seen > 10, 'only ' + seen + ' ambiguous entries found');
+  assert.match(A.parseDilution('16', 2).error, /or 1\/65536 for exponent 16/);
+});
 test('parseDilution: positive powers get a clear message instead of "fold must be greater than 1"', () => {
   ['1e2', '1E6', '1e+6', '10^6', '10^+6', '10\u2076'].forEach((t) => {
     assert.match(A.parseDilution(t, 10).error, /negative power/, t);

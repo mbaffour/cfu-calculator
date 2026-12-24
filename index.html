@@ -354,8 +354,12 @@ function parseDilution(raw,factor){
     if(n>=FOLD_THRESHOLD)return foldToK(n);
     if(n<10)return{k:n};
     const j=Math.log(n)/Math.log(factor), jr=Math.round(j);
-    if(jr>=1&&Math.abs(j-jr)<1e-9)
-      return{error:'"'+n+'" is ambiguous: as a fold it is exponent '+jr+', as an exponent it is '+n+'. Type '+jr+' for the fold, or write the fold in full (e.g. 1e-'+n+' for a 10-fold ladder) for exponent '+n};
+    if(jr>=1&&Math.abs(j-jr)<1e-9){
+      // offer only what is accepted: an exponent above K_MAX cannot be entered in any form
+      const full=factor===10?'1e-'+n:'1/'+Number(Math.pow(factor,n).toPrecision(12));
+      return{error:'"'+n+'" is ambiguous: as a fold it is exponent '+jr+', as an exponent it is '+n+'. Type '+jr+' for the fold'
+        +(n<=K_MAX?', or '+full+' for exponent '+n:' (an exponent of '+n+' is above the largest accepted, '+K_MAX+')')};
+    }
     return kResult(n);
   }
   return{error:HOWTO};
