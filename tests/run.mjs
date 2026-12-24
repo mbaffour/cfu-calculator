@@ -538,7 +538,9 @@ test('entering the Default vol it already has leaves the next row inheriting the
   A.__setS(A.defState());
   const s = A.__getS(); s.samples[0].reps[0].volUl = 10;
   A.APP.setDefVol('100.0');   // same value, another spelling
-  assert.strictEqual(A.APP.addSample().reps[0].volUl, 10);   // 55 counts at 10^-6 then read 5.5e9, not 5.5e8
+  const v = A.APP.addSample().reps[0].volUl;
+  assert.strictEqual(v, 10);
+  assert.strictEqual(A.cfuOf(55, 6, 10, v), 5.5e9);   // 55 x 10^6 / 0.01 mL (1.3.1 took 100 uL: 5.5e8)
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);
