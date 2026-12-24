@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CFU Calculator</title>
 <meta name="description" content="Colony counts to CFU/mL — name samples, log replicates at any dilution and plating volume, get mean ± SD, and export to Excel.">
-<meta name="app-version" content="1.2.0">
+<meta name="app-version" content="1.3.0">
 <style>
 :root{
   --bg:#f6f7f5; --surface:#ffffff; --surface2:#eef1ec; --border:#d7ddd3; --border2:#c3ccbd;
@@ -184,6 +184,12 @@ footer a{color:var(--accent)}
    (mbaffour/dilution-designer, 2026-08 snapshot) so every tool that
    divides a count by a volume does it with one expression.
    ════════════════════════════════════════════════════════════════════ */
+
+// Kept equal to <meta name="app-version"> (a test checks); written into the Summary
+// export so a spreadsheet seen months later says which version made it.
+const APP_VERSION='1.3.0';
+// What sd / cv_pct mean. Shown in the Summary table and exported as a column.
+const SD_TYPE='sample SD (n-1) of the per-replicate titers, arithmetic scale; cv_pct = sd / mean x 100; out-of-window replicates included, TNTC and excluded dropped';
 
 // ── pure math ─────────────────────────────────────────────────────────
 // CFU/mL of the undiluted sample: colonies counted on a plate that
@@ -783,6 +789,9 @@ function renderSummary(){
     else if(c.zeroCount)notes.push(c.zeroCount+' zero-count plate'+(c.zeroCount===1?'':'s')+' included');
     if(c.nTntc)notes.push(c.nTntc+' TNTC');
     if(c.nExcl)notes.push(c.nExcl+' excluded');
+    // replicates at different dilutions: their spread is mostly counting (Poisson) noise on the sparsest plate, not replicate agreement
+    if(new Set(s.reps.filter(r=>!r.tntc&&!r.excl&&r.colonies!=null&&isFinite(r.colonies)).map(r=>r.k)).size>1)
+      notes.push('replicates at different dilutions — SD and CV include dilution-to-dilution counting variation');
     if(!c.allZero&&c.counted&&c.counted<c.plated)notes.push('counted '+c.counted+' of '+c.plated+' reps');
     return `<tr>
       <td class="name">${esc(s.name)}</td>
@@ -794,10 +803,13 @@ function renderSummary(){
     </tr>`;
   }).join('');
   setHtml(el,`<table class="sumtbl">
-    <thead><tr><th scope="col">Sample</th><th scope="col" class="num">n</th><th scope="col" class="num">Mean CFU/mL</th>
-        <th scope="col" class="num">SD</th><th scope="col" class="num">CV%</th><th scope="col">Note</th></tr></thead>
+    <thead><tr><th scope="col">Sample</th><th scope="col" class="num" title="Replicates counted / replicates plated (TNTC and excluded are dropped)">n</th><th scope="col" class="num">Mean CFU/mL</th>
+        <th scope="col" class="num" title="Sample standard deviation (n-1) of the per-replicate CFU/mL values">SD</th><th scope="col" class="num" title="SD / mean x 100">CV%</th><th scope="col">Note</th></tr></thead>
     <tbody>${body||'<tr><td colspan="6" style="color:var(--text3)">No samples.</td></tr>'}</tbody>
-  </table>`);
+  </table>
+  <p class="hint" style="padding:0 10px 6px;margin-top:6px">n = replicates counted / plated: TNTC and excluded replicates are dropped, replicates flagged
+    outside the countable window are kept. Mean = arithmetic mean of the per-replicate CFU/mL values (a counted zero is a 0);
+    SD = their sample standard deviation (n−1), on the same arithmetic scale; CV% = SD ÷ mean × 100. One counted replicate has no SD.</p>`);
 }
 function render(force){ _force=!!force; try{ renderSettings(); renderSamples(); renderSummary(); }finally{ _force=false; } save(); }
 
@@ -818,7 +830,8 @@ function rawRows(){
   return rows;
 }
 function sumRows(){
-  const rows=[['experiment','date','sample','n_counted','n_plated','mean_cfu_per_ml','sd','cv_pct','detection_limit','zero_count_included','n_tntc','n_excluded']];
+  const rows=[['experiment','date','sample','n_counted','n_plated','mean_cfu_per_ml','sd','cv_pct','detection_limit','zero_count_included','n_tntc','n_excluded',
+    'window_plate_min','window_plate_max','window_spot_min','window_spot_max','sd_type','app_version']];
   S.samples.forEach(s=>{
     const c=sampleCalc(s);
     rows.push([S.name,S.date,s.name,c.counted,c.plated,
@@ -826,7 +839,9 @@ function sumRows(){
       (!c.allZero&&isFinite(c.st.sd))?c.st.sd:'',
       (!c.allZero&&isFinite(c.st.cv))?c.st.cv:'',
       c.allZero&&isFinite(c.limit)?c.limit:'',
-      c.zeroCount, c.nTntc, c.nExcl]);
+      c.zeroCount, c.nTntc, c.nExcl,
+      countWindow('plate')[0], countWindow('plate')[1], countWindow('spot')[0], countWindow('spot')[1],
+      SD_TYPE, APP_VERSION]);
   });
   return rows;
 }

@@ -479,5 +479,34 @@ test('delSample / delRep keep the deleted item and Undo puts it back where it wa
   A.APP.undo(); assert.strictEqual(a.reps.length, 2, 'a second Undo with nothing kept does nothing');
 });
 
+
+// ── CAL-R1-10: the exports say what SD is, and which window / version made them ─
+test('sumRows: existing columns keep their order; new columns are appended (window, sd_type, version)', () => {
+  A.__setS({ name: 'x', date: '2026-12-01', factor: 10, window: { plate: [25, 250], spot: [4, 40] },
+    samples: [{ id: 's1', name: 'S1', reps: [A.defRep(6, 100), A.defRep(6, 100)] }] });
+  const reps = A.__getS().samples[0].reps; reps[0].colonies = 50; reps[1].colonies = 60;
+  const rows = A.sumRows(), h = Array.from(rows[0]);
+  assert.deepStrictEqual(h.slice(0, 12), ['experiment', 'date', 'sample', 'n_counted', 'n_plated', 'mean_cfu_per_ml', 'sd', 'cv_pct',
+    'detection_limit', 'zero_count_included', 'n_tntc', 'n_excluded']);
+  assert.deepStrictEqual(h.slice(12), ['window_plate_min', 'window_plate_max', 'window_spot_min', 'window_spot_max', 'sd_type', 'app_version']);
+  const r = Array.from(rows[1]);
+  assert.deepStrictEqual(r.slice(12, 16), [25, 250, 4, 40]);
+  assert.match(r[16], /sample SD \(n-1\)/);
+  assert.strictEqual(r[17], A.APP_VERSION);
+  assert.strictEqual(r.length, h.length);
+});
+test('APP_VERSION equals the <meta name="app-version"> tag', () => {
+  assert.strictEqual(RAW_HTML.match(/<meta name="app-version" content="([^"]+)"/)[1], A.APP_VERSION);
+});
+test('Summary table: replicates at different dilutions get a note; the SD definition is printed', () => {
+  A.__setS({ name: 'x', date: '2026-12-01', factor: 10, view: 'full', window: A.defWindow(),
+    samples: [{ id: 's1', name: 'S1', reps: [A.defRep(5, 100), A.defRep(7, 100)] }, { id: 's2', name: 'S2', reps: [A.defRep(6, 100), A.defRep(6, 100)] }] });
+  A.__getS().samples.forEach((s) => s.reps.forEach((r) => { r.colonies = 50; }));
+  A.APP.set('view', 'full');
+  const html = A.__doc.getElementById('summary').innerHTML;
+  assert.strictEqual((html.match(/different dilutions/g) || []).length, 1, 'note on S1 only');
+  assert.ok(/sample standard deviation \(n−1\)/.test(html));
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
