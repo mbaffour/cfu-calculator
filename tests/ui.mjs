@@ -331,6 +331,56 @@ await test('once the Undo toast has faded, a later message does not bring the bu
   eq(await page.locator('#toast button').count(), 0, 'Undo buttons');
 });
 
+// CAL-V3-01 — the Undo toast is opaque: a press on it must not reach the control it hides.
+// [width, view, what is hidden under the message, its selector]
+for (const [width, view, label, target] of [
+  [390, 'full', 'a "Delete sample" button', '#samples button:has-text("Delete sample")'],
+  [390, 'full', 'a TNTC box', '#samples input[aria-label^="Too numerous"]'],
+  [390, 'quick', 'a Spot chip', '#samples button[title^="Spot (window"]'],
+]) {
+  await test(`a press on the Undo toast's message changes nothing underneath: ${label} (${width} px)`, async (page) => {
+    await page.evaluate(([v, k]) => {
+      for (let i = 0; i < 9; i++) APP.addSample();
+      S.samples.forEach((s, i) => { s.reps[0][k] = 40 + i; });
+      APP.set('view', v);
+    }, [view, KEY]);
+    const names = () => page.evaluate(() => S.samples.map((s) => s.name).join(', '));
+    const samples = () => page.evaluate(() => JSON.stringify(S.samples));
+    const all = await names();
+    const del = view === 'quick' ? '#samples button[title="Delete sample"]' : '#samples button:has-text("Delete sample")';
+    await page.locator(del).nth(1).click();
+    await page.waitForTimeout(400);   // the toast has slid in
+    // Scroll a matching control behind the message line, and take a point that is inside both
+    // and clear of Undo. Rectangles only: a hit test would depend on what is being tested.
+    let at = null;
+    for (const el of await page.locator(target).elementHandles()) {
+      at = await el.evaluate((c) => {
+        const t = document.getElementById('toast');
+        const mid = (r) => (r.top + r.bottom) / 2;
+        scrollBy(0, mid(c.getBoundingClientRect()) - (t.getBoundingClientRect().top + 17));
+        const r = t.getBoundingClientRect(), k = c.getBoundingClientRect(), u = t.querySelector('button').getBoundingClientRect();
+        const y = mid(k);
+        if (y < r.top + 3 || y > r.bottom - 3) return null;
+        for (let x = Math.ceil(Math.max(r.left, k.left)) + 2; x < Math.min(r.right, k.right) - 2; x += 3) {
+          if (x < u.left - 4 || x > u.right + 4 || y < u.top - 4 || y > u.bottom + 4) return { x, y };
+        }
+        return null;
+      });
+      if (at) break;
+    }
+    ok(at, 'precondition: no such control could be put under the message');
+    const before = await samples(), message = await page.textContent('#toast');
+    ok(/Deleted "Sample 2"/.test(message), 'toast: ' + message);
+    await page.mouse.click(at.x, at.y);
+    await page.waitForTimeout(250);
+    eq(await samples(), before, 'samples after the press');
+    eq(await page.textContent('#toast'), message, 'toast after the press');
+    await page.locator('#toast button').click();
+    await page.waitForTimeout(150);
+    eq(await names(), all, 'samples after Undo');
+  }, { width, height: 844 });
+}
+
 // CAL-V1-05 — a faded toast must not keep a button that can still be focused and pressed.
 await test('the Undo button cannot be focused once the toast has faded, and can again for the next delete', async (page) => {
   await setup(page, 'quick', false);
