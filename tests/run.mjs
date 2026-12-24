@@ -175,7 +175,8 @@ test('parseCount: rejects letters and comma-decimals instead of coercing to 0', 
   assert.ok(A.parseCount('1,5').error);
   assert.strictEqual(A.parseCount('').value, null);
   assert.strictEqual(A.parseCount('55').value, 55);
-  assert.strictEqual(A.parseCount('12.6').value, 13); // rounds
+  assert.ok(A.parseCount('12.6').error); // CAL-R1-07: a decimal is refused, not rounded to 13
+  assert.strictEqual(A.parseCount('12.0').value, 12);
 });
 
 // ── CFU-10 (= PFU-10): dead defSample() removed ─────────────────────────
@@ -304,6 +305,54 @@ test('parseDilution: positive powers get a clear message instead of "fold must b
   ['1e2', '1E6', '1e+6', '10^6', '10^+6', '10\u2076'].forEach((t) => {
     assert.match(A.parseDilution(t, 10).error, /negative power/, t);
   });
+});
+
+
+// ── CAL-R1-07: no silent coercion of counts, volume or factor ─────────────
+const toastText = () => A.__doc.getElementById('toast').textContent;
+test('parseCount: 12.7 is refused (was silently 13)', () => {
+  const r = A.parseCount('12.7'); assert.ok(r.error && /whole number/.test(r.error)); assert.strictEqual(r.value, undefined);
+});
+test('parseVolume: 0.5 µL is kept; 0, -5, empty and text are refused (were silently 1 µL)', () => {
+  assert.strictEqual(A.parseVolume('0.5').value, 0.5);
+  assert.strictEqual(A.parseVolume('100.7').value, 100.7);
+  ['0', '-5', '', 'abc'].forEach((t) => assert.ok(A.parseVolume(t).error, t));
+});
+test('a 0.5 µL volume computes as 0.5 µL: 12 colonies / 0.5 µL / 10⁻³ = 2.4×10⁷', () => {
+  // 12 * 10^3 / (0.5/1000 mL) = 12000 / 0.0005 = 24,000,000
+  assert.ok(Math.abs(A.cfuOf(12, 3, 10, 0.5) - 2.4e7) < 1e-3);
+  A.__setS(A.defState()); const s = A.__getS().samples[0], r = s.reps[0];
+  A.APP.rep(s.id, r.id, 'volUl', '0.5'); assert.strictEqual(r.volUl, 0.5);
+});
+test('a rejected volume leaves the row unchanged and says why', () => {
+  A.__setS(A.defState()); const s = A.__getS().samples[0], r = s.reps[0];
+  ['0', '-5', 'abc'].forEach((t) => { A.APP.rep(s.id, r.id, 'volUl', t); assert.strictEqual(r.volUl, 100, t); assert.match(toastText(), /positive number of µL/); });
+});
+test('parseFactor: 3.16 and 1.5 are kept as typed; 1, 0, empty, negative and text are refused (were 3, 2 and 10)', () => {
+  assert.strictEqual(A.parseFactor('3.16').value, 3.16);
+  assert.strictEqual(A.parseFactor('1.5').value, 1.5);
+  assert.strictEqual(A.parseFactor('10').value, 10);
+  ['1', '0', '', '-2', 'abc'].forEach((t) => assert.ok(A.parseFactor(t).error, t));
+});
+test('non-integer factor known answer: 40 colonies / 100 µL / factor 3.16 at k=2 = 40·3.16²/0.1 = 3994.24', () => {
+  // 3.16² = 9.9856 ; ×40 = 399.424 ; ÷0.1 = 3994.24
+  assert.ok(Math.abs(A.cfuOf(40, 2, 3.16, 100) - 3994.24) < 1e-9);
+  assert.strictEqual(A.dilLabel(2, 3.16), '1/3.16²');
+});
+test('setFactor: stores a valid factor, refuses an invalid one, and tells the user when counts already exist', () => {
+  A.__setS(A.defState()); const s = A.__getS();
+  A.APP.setFactor('3.16'); assert.strictEqual(s.factor, 3.16); assert.ok(!/recalculated/.test(toastText()));
+  s.samples[0].reps[0].colonies = 12;
+  A.APP.setFactor('2'); assert.strictEqual(s.factor, 2); assert.match(toastText(), /recalculated/);
+  A.APP.setFactor('0'); assert.strictEqual(s.factor, 2); assert.match(toastText(), /above 1/);
+  A.APP.setFactor(''); assert.strictEqual(s.factor, 2);
+  // 12 colonies at k=5, factor 2, 100 µL = 12·32/0.1 = 3840 (the exponent box is unchanged)
+  assert.strictEqual(A.cfuOf(12, 5, s.factor, 100), 3840);
+});
+test('setDefVol refuses 0 and text instead of storing 1', () => {
+  A.__setS(A.defState()); const s = A.__getS();
+  A.APP.setDefVol('0'); assert.strictEqual(s.defVolUl, 100); assert.match(toastText(), /positive number of µL/);
+  A.APP.setDefVol('0.5'); assert.strictEqual(s.defVolUl, 0.5);
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -261,9 +261,25 @@ function parseCount(raw){
   if(s==='')return{value:null};
   if(!/^\d+(\.\d+)?$/.test(s))
     return{error:'Enter a whole number of colonies (no letters or commas) — got "'+s+'"'};
-  const n=Math.round(Number(s));
+  const n=Number(s);
   if(!isFinite(n)||n<0)return{error:'Colonies must be zero or a positive whole number'};
+  // 12.7 is a typo for 12 or 13, not a count: refuse it rather than round it
+  if(!Number.isInteger(n))return{error:'Enter a whole number of colonies — got "'+s+'" (counts are not rounded)'};
   return{value:n};
+}
+// Plated volume in µL: any positive number (0.5 µL is a real spot). 0, negative
+// and non-numeric entries are refused, never turned into 1 µL (a 2x titer error).
+function parseVolume(raw){
+  const s=String(raw==null?'':raw).trim(), v=Number(s);
+  if(s===''||!isFinite(v)||!(v>0))return{error:'Volume must be a positive number of µL — got "'+s+'"'};
+  return{value:v};
+}
+// Dilution factor per step: any number above 1 (10, 5, 2, or 3.16 for a half-log
+// ladder). Never rounded to a whole number and never replaced by 10.
+function parseFactor(raw){
+  const s=String(raw==null?'':raw).trim(), v=Number(s);
+  if(s===''||!isFinite(v)||!(v>1))return{error:'Dilution factor must be a number above 1 (e.g. 10, 5, 2 or 3.16) — got "'+s+'"'};
+  return{value:v};
 }
 // Parse a dilution entry in any of several equivalent forms into an
 // exponent k, such that the applied dilution is factor^-k:
@@ -567,8 +583,8 @@ function renderSettings(){
     <div class="f"><label for="set-date">Date</label>
       <input type="date" id="set-date" value="${esc(S.date)}" onchange="APP.set('date',this.value)"></div>
     <div class="f"><label for="set-factor">Dilution factor</label>
-      <input type="number" id="set-factor" min="2" step="1" value="${S.factor}"
-        onchange="APP.set('factor',Math.max(2,Math.round(+this.value)||10))"></div>
+      <input type="number" id="set-factor" min="1" step="any" value="${S.factor}"
+        onchange="APP.setFactor(this.value)"></div>
     <div class="f"><label id="mode-lbl" title="Applies to empty rows and to the next row you add; rows that already have a count are never changed">New replicate mode</label>
       <div class="chips" role="group" aria-labelledby="mode-lbl">
         <button class="chip ${S.mode==='plate'?'on':''}" aria-pressed="${S.mode==='plate'}" onclick="APP.setMode('plate')">Plate</button>
@@ -594,8 +610,8 @@ function renderSettings(){
         <button class="chip ${S.view!=='quick'?'on':''}" aria-pressed="${S.view!=='quick'}" onclick="APP.set('view','full')">Replicates</button>
       </div></div>
     <div class="f"><label for="set-defvol" title="Applies to empty rows and to the next row you add; rows that already have a count are never changed">Default vol <span class="u">(µL)</span></label>
-      <input type="number" id="set-defvol" min="1" step="1" value="${S.defVolUl}"
-        onchange="APP.setDefVol(Math.max(1,+this.value||100))"></div>
+      <input type="number" id="set-defvol" min="0" step="any" value="${S.defVolUl}"
+        onchange="APP.setDefVol(this.value)"></div>
     <p class="hint" style="flex-basis:100%;margin:0">Conventional range (adjust as needed) — 30–300 CFU
       per plate is the standard countable range (Sutton, S., J. Validation Technology 17(3):42-46, 2011),
       spot assays at 3–30.</p>
@@ -635,7 +651,7 @@ function renderQuick(){
         aria-label="Dilution exponent, ${esc(s.name)}"
         onchange="APP.q('${s.id}','k',this.value)">
         <span class="dil">${dilLabel(r?r.k:5,S.factor)}</span></td>
-      <td data-label="Vol (µL)"><input type="number" min="1" step="1" value="${r?r.volUl:S.defVolUl}"${dis}
+      <td data-label="Vol (µL)"><input type="number" min="0" step="any" value="${r?r.volUl:S.defVolUl}"${dis}
         aria-label="Volume in microliters, ${esc(s.name)}"
         onchange="APP.q('${s.id}','volUl',this.value)"></td>
       <td data-label="Mode">${dis?`<span class="dil">${rmode==='spot'?'Spot':'Plate'}</span>`:modeChips(rmode,`APP.q('${s.id}','mode',`)}</td>
@@ -670,7 +686,7 @@ function renderSamples(){
           aria-label="Dilution exponent, ${esc(s.name)} replicate ${i+1}"
           onchange="APP.rep('${s.id}','${r.id}','k',this.value)">
           <span class="dil">${dilLabel(r.k,S.factor)}</span></td>
-        <td data-label="Vol (µL)"><input type="number" min="1" step="1" value="${r.volUl}"
+        <td data-label="Vol (µL)"><input type="number" min="0" step="any" value="${r.volUl}"
           aria-label="Volume in microliters, ${esc(s.name)} replicate ${i+1}"
           onchange="APP.rep('${s.id}','${r.id}','volUl',this.value)"></td>
         <td data-label="Mode">${modeChips(r.mode,`APP.rep('${s.id}','${r.id}','mode',`)}</td>
@@ -800,7 +816,19 @@ window.APP={
     const old=S.mode; S.mode=m; applyDefault('mode',old,m); S.freshMode=true; render();
   },
   setDefVol(v){
-    const old=S.defVolUl; S.defVolUl=v; applyDefault('volUl',old,v); S.freshVol=true; render();
+    const p=parseVolume(v);
+    if(p.error){ toast(p.error); render(true); return; }
+    const old=S.defVolUl; S.defVolUl=p.value; applyDefault('volUl',old,p.value); S.freshVol=true; render();
+  },
+  setFactor(v){
+    const p=parseFactor(v);
+    if(p.error){ toast(p.error); render(true); return; }
+    const changed=p.value!==S.factor;
+    S.factor=p.value;
+    // The exponents stay as typed, so every titer moves; say so rather than rescale silently.
+    if(changed&&S.samples.some(s=>s.reps.some(r=>r.colonies!=null)))
+      toast('Dilution factor is now '+p.value+' — every titer was recalculated (exponents unchanged)');
+    render();
   },
   addSample(){
     // New samples inherit the previous sample's dilution, volume and mode
@@ -843,7 +871,11 @@ window.APP={
       const p=parseDilution(v,S.factor);
       if(p.error){ toast(p.error); render(true); return; }
       r.k=p.k; if(p.warn)toast(p.warn);
-    }else if(k==='volUl'){ r.volUl=Math.max(1,+v||r.volUl); }
+    }else if(k==='volUl'){
+      const p=parseVolume(v);
+      if(p.error){ toast(p.error); render(true); return; }
+      r.volUl=p.value;
+    }
     else if(k==='mode'){ r.mode=(v==='spot')?'spot':'plate'; }
     else if(k==='tntc'||k==='excl'){ r[k]=!!v; }
     render();
