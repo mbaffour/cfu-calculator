@@ -721,7 +721,7 @@ function rawRows(){
     rows.push([S.name,S.date,s.name,i+1,r.mode,r.k,S.factor,r.volUl,
       r.colonies==null?'':r.colonies,
       r.excl?'excluded':r.tntc?'TNTC':countFlag(r.colonies==null?NaN:r.colonies,r.mode),
-      (isFinite(cfu)&&cfu>0)?cfu:'']);
+      isFinite(cfu)?cfu:'']);   // a counted zero is a real 0; blank only for empty / TNTC / excluded
   }));
   return rows;
 }

@@ -217,5 +217,29 @@ test('csvCell: still neutralises formula-injection prefixes', () => {
   assert.strictEqual(A.csvCell(5.5e8), '"550000000"');
 });
 
+
+// ── CAL-R1-02: the raw export must hold the zero a counted-zero replicate scored ──
+test('rawRows: 50/0/60 colonies export 5e8, 0, 6e8 — AVERAGE of the raw column equals the Summary mean', () => {
+  A.__setS({ name: 'x', date: '2026-12-01', factor: 10,
+    samples: [{ id: 's1', name: 'S1', reps: [A.defRep(6, 100), A.defRep(6, 100), A.defRep(6, 100)] }] });
+  const st = A.__getS();
+  [50, 0, 60].forEach((v, i) => { st.samples[0].reps[i].colonies = v; });
+  const raw = A.rawRows(), col = raw[0].indexOf('cfu_per_ml');
+  const vals = Array.from(raw.slice(1).map((r) => r[col]));
+  // 50*10^6/0.1 = 5e8 ; 0 ; 60*10^6/0.1 = 6e8
+  assert.ok(Math.abs(vals[0] - 5e8) < 1e-3 && vals[1] === 0 && Math.abs(vals[2] - 6e8) < 1e-3, JSON.stringify(vals));
+  const sum = A.sumRows(), mean = sum[1][sum[0].indexOf('mean_cfu_per_ml')];
+  assert.ok(Math.abs(vals.reduce((a, b) => a + b, 0) / vals.length - mean) < 1e-3, 'raw-column mean must equal the Summary mean');
+  assert.ok(Math.abs(mean - 366666666.6666667) < 1e-3);
+});
+test('rawRows: empty, TNTC and excluded replicates stay blank (not 0)', () => {
+  A.__setS({ name: 'x', date: '2026-12-01', factor: 10,
+    samples: [{ id: 's1', name: 'S1', reps: [A.defRep(6, 100), A.defRep(6, 100), A.defRep(6, 100)] }] });
+  const reps = A.__getS().samples[0].reps;
+  reps[0].colonies = 5; reps[0].tntc = true; reps[1].colonies = 5; reps[1].excl = true; // reps[2] left empty
+  const raw = A.rawRows(), col = raw[0].indexOf('cfu_per_ml');
+  assert.deepStrictEqual(Array.from(raw.slice(1).map((r) => r[col])), ['', '', '']);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
