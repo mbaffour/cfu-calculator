@@ -394,6 +394,18 @@ for (const [width, view, spot, typed, label, target, want] of [
   }
 }
 
+// A box typed in earlier, with nothing to commit, must still follow the stored value.
+await test('a box edited and put back earlier still shows a new value when it is pressed into', async (page) => {
+  const vol = page.locator('#samples input[aria-label^="Volume"]');
+  await vol.click(); await page.keyboard.press('End'); await page.keyboard.type('0'); await page.keyboard.press('Backspace');
+  await page.mouse.click(1200, 120);
+  await page.fill('#set-defvol', '10');   // not committed yet
+  await vol.click();                      // the press commits it and lands in the same box
+  await page.waitForTimeout(150);
+  eq(await page.evaluate(() => S.samples[0].reps[0].volUl), 10, 'stored volume');
+  eq(await vol.inputValue(), '10', 'box');
+});
+
 await browser.close();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
