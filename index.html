@@ -544,10 +544,10 @@ function renderSettings(){
     <div class="f"><label for="set-factor">Dilution factor</label>
       <input type="number" id="set-factor" min="2" step="1" value="${S.factor}"
         onchange="APP.set('factor',Math.max(2,Math.round(+this.value)||10))"></div>
-    <div class="f"><label id="mode-lbl">New replicate mode</label>
+    <div class="f"><label id="mode-lbl" title="Applies to empty rows and to the next row you add; rows that already have a count are never changed">New replicate mode</label>
       <div class="chips" role="group" aria-labelledby="mode-lbl">
-        <button class="chip ${S.mode==='plate'?'on':''}" aria-pressed="${S.mode==='plate'}" onclick="APP.set('mode','plate')">Plate</button>
-        <button class="chip ${S.mode==='spot'?'on':''}" aria-pressed="${S.mode==='spot'}" onclick="APP.set('mode','spot')">Spot</button>
+        <button class="chip ${S.mode==='plate'?'on':''}" aria-pressed="${S.mode==='plate'}" onclick="APP.setMode('plate')">Plate</button>
+        <button class="chip ${S.mode==='spot'?'on':''}" aria-pressed="${S.mode==='spot'}" onclick="APP.setMode('spot')">Spot</button>
       </div></div>
     <div class="f"><label for="win-plate-lo">Plate range</label>
       <div style="display:flex;gap:4px;align-items:center">
@@ -568,12 +568,14 @@ function renderSettings(){
         <button class="chip ${S.view==='quick'?'on':''}" aria-pressed="${S.view==='quick'}" onclick="APP.set('view','quick')">Quick table</button>
         <button class="chip ${S.view!=='quick'?'on':''}" aria-pressed="${S.view!=='quick'}" onclick="APP.set('view','full')">Replicates</button>
       </div></div>
-    <div class="f"><label for="set-defvol">Default vol <span class="u">(µL)</span></label>
+    <div class="f"><label for="set-defvol" title="Applies to empty rows and to the next row you add; rows that already have a count are never changed">Default vol <span class="u">(µL)</span></label>
       <input type="number" id="set-defvol" min="1" step="1" value="${S.defVolUl}"
-        onchange="APP.set('defVolUl',Math.max(1,+this.value||100))"></div>
+        onchange="APP.setDefVol(Math.max(1,+this.value||100))"></div>
     <p class="hint" style="flex-basis:100%;margin:0">Conventional range (adjust as needed) — 30–300 CFU
       per plate is the standard countable range (Sutton, S., J. Validation Technology 17(3):42-46, 2011),
-      spot assays at 3–30.</p>`);
+      spot assays at 3–30.</p>
+    <p class="hint" style="flex-basis:100%;margin:0">Default vol and New replicate mode apply to every empty row
+      still on the old default and to the next row you add; a row that already has a count is never changed.</p>`);
 }
 // Quick view: one row per sample — name, colonies, dilution, volume, CFU/mL.
 // Rows edit the sample's FIRST replicate; a sample carrying more replicates
@@ -745,16 +747,43 @@ function toast(msg){
   clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),2200);
 }
 
+// A new replicate inherits the previous one's dilution, volume and mode — in a
+// plating session those rarely change row to row — EXCEPT that changing the
+// Default vol / New replicate mode setting makes the very next new row take the
+// new default (S.freshVol / S.freshMode, one-shot), so "set 10 µL, then add a
+// sample" gives 10 µL even when the previous row was counted at 100.
+function newRep(pr){
+  const volUl=(!pr||S.freshVol)?S.defVolUl:pr.volUl;
+  const mode=(!pr||S.freshMode)?S.mode:pr.mode;
+  S.freshVol=false; S.freshMode=false;
+  return defRep(pr?pr.k:5,volUl,mode);
+}
+// A changed default also reaches the rows that are still empty and still carry
+// the old default. A row with a count, TNTC/Excl, or a value the user typed
+// themselves is never touched.
+function applyDefault(key,oldV,newV){
+  S.samples.forEach(s=>s.reps.forEach(r=>{
+    if(r.colonies==null&&!r.tntc&&!r.excl&&r[key]===oldV)r[key]=newV;
+  }));
+}
+
 // ── public handlers ───────────────────────────────────────────────────
 window.APP={
   set(k,v){ S[k]=v; render(); },
+  setMode(m){
+    m=(m==='spot')?'spot':'plate';
+    const old=S.mode; S.mode=m; applyDefault('mode',old,m); S.freshMode=true; render();
+  },
+  setDefVol(v){
+    const old=S.defVolUl; S.defVolUl=v; applyDefault('volUl',old,v); S.freshVol=true; render();
+  },
   addSample(){
     // New samples inherit the previous sample's dilution, volume and mode
     // — in a plating session those rarely change row to row.
     const prev=S.samples[S.samples.length-1];
     const pr=prev&&prev.reps[prev.reps.length-1];
     const s={id:_id('s'), name:'Sample '+(S.samples.length+1),
-             reps:[defRep(pr?pr.k:5, pr?pr.volUl:S.defVolUl, pr?pr.mode:S.mode)]};
+             reps:[newRep(pr)]};
     S.samples.push(s); render(); return s;
   },
   delSample(id){ S.samples=S.samples.filter(s=>s.id!==id); render(); },
@@ -762,7 +791,7 @@ window.APP={
   addRep(id){
     const s=sampleById(id); if(!s)return;
     const last=s.reps[s.reps.length-1];
-    s.reps.push(defRep(last?last.k:5,last?last.volUl:S.defVolUl,last?last.mode:S.mode)); render();
+    s.reps.push(newRep(last)); render();
   },
   delRep(sid,rid){ const s=sampleById(sid); if(s){ s.reps=s.reps.filter(r=>r.id!==rid); render(); } },
   // Quick-table edits target the sample's first replicate (created if missing).

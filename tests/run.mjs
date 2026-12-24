@@ -241,5 +241,33 @@ test('rawRows: empty, TNTC and excluded replicates stay blank (not 0)', () => {
   assert.deepStrictEqual(Array.from(raw.slice(1).map((r) => r[col])), ['', '', '']);
 });
 
+
+// ── CAL-R1-03: Default vol / New replicate mode must reach the rows ──────
+test('Default vol and New replicate mode apply to the empty first row, and to the next row', () => {
+  A.__setS(A.defState());
+  A.APP.setDefVol(10); A.APP.setMode('spot');
+  const s = A.__getS();
+  assert.strictEqual(s.samples[0].reps[0].volUl, 10);
+  assert.strictEqual(s.samples[0].reps[0].mode, 'spot');
+  const n = A.APP.addSample();
+  assert.strictEqual(n.reps[0].volUl, 10);
+  assert.strictEqual(n.reps[0].mode, 'spot');
+});
+test('changing Default vol never touches a counted row, but the next new row takes it; later rows inherit', () => {
+  A.__setS(A.defState());
+  const s = A.__getS(); s.samples[0].reps[0].colonies = 55;
+  A.APP.setDefVol(10);
+  assert.strictEqual(s.samples[0].reps[0].volUl, 100, 'counted row keeps its 100 µL');
+  const a = A.APP.addSample(); assert.strictEqual(a.reps[0].volUl, 10, 'next row takes the new default');
+  a.reps[0].volUl = 25;
+  const b = A.APP.addSample(); assert.strictEqual(b.reps[0].volUl, 25, 'rows after that inherit the previous row again');
+});
+test('an empty row whose volume the user already typed is not overwritten by a new default', () => {
+  A.__setS(A.defState());
+  const s = A.__getS(); s.samples[0].reps[0].volUl = 50;
+  A.APP.setDefVol(10);
+  assert.strictEqual(s.samples[0].reps[0].volUl, 50);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

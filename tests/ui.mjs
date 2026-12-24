@@ -87,6 +87,24 @@ await test('Enter in a count adds a row and focuses its count box', async (page)
   eq(await page.evaluate(() => document.activeElement.id), await page.evaluate(() => 'qc-' + S.samples[1].id), 'focused element');
 });
 
+// CAL-R1-03 — Default vol and New replicate mode must reach the rows.
+await test('Default vol and New replicate mode apply to the empty first row and to the next row', async (page) => {
+  await page.fill('#set-defvol', '10'); await page.keyboard.press('Tab');
+  await page.click('#settings .chip:has-text("Spot")');
+  eq(await page.evaluate(() => S.samples[0].reps[0].volUl), 10, 'row 1 volume');
+  eq(await page.evaluate(() => S.samples[0].reps[0].mode), 'spot', 'row 1 mode');
+  await page.click(COUNT); await page.keyboard.type('12'); await page.keyboard.press('Enter');
+  eq(await page.evaluate(() => S.samples[1].reps[0].volUl), 10, 'row 2 volume');
+  eq(await page.evaluate(() => S.samples[1].reps[0].mode), 'spot', 'row 2 mode');
+});
+await test('changing Default vol after counts exist leaves counted rows alone but new rows take it', async (page) => {
+  await page.click(COUNT); await page.keyboard.type('55'); await page.keyboard.press('Tab');
+  await page.fill('#set-defvol', '10'); await page.keyboard.press('Tab');
+  eq(await page.evaluate(() => S.samples[0].reps[0].volUl), 100, 'counted row unchanged');
+  await page.click('button:has-text("Add sample")');
+  eq(await page.evaluate(() => S.samples[1].reps[0].volUl), 10, 'new row volume');
+});
+
 // CAL-R1-05 / 06 — phone width.
 await test('no sideways page scroll at 390 px, and the titer is on screen next to the count', async (page) => {
   const w = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
