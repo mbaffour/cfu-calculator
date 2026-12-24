@@ -940,11 +940,13 @@ window.APP={
   set(k,v){ S[k]=v; render(); },
   setMode(m){
     m=(m==='spot')?'spot':'plate';
+    if(m===S.mode)return;   // nothing changed, so the next row still inherits the previous one
     const old=S.mode; S.mode=m; applyDefault('mode',old,m); S.freshMode=true; render();
   },
   setDefVol(v){
     const p=parseVolume(v);
     if(p.error){ toast(p.error); render(true); return; }
+    if(p.value===S.defVolUl){ render(true); return; }   // same value retyped: nothing to apply
     const old=S.defVolUl; S.defVolUl=p.value; applyDefault('volUl',old,p.value); S.freshVol=true; render();
   },
   setFactor(v){

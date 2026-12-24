@@ -527,5 +527,19 @@ test('Summary table: replicates at different dilutions get a note; the SD defini
   assert.ok(/sample standard deviation \(n−1\)/.test(html));
 });
 
+// ── CAL-V1-07: a setting that does not change must not change what the next row gets ──
+test('pressing the mode that is already selected leaves the next row inheriting the previous one', () => {
+  A.__setS(A.defState());
+  const s = A.__getS(); s.samples[0].reps[0].mode = 'spot'; s.samples[0].reps[0].volUl = 5;
+  A.APP.setMode('plate');   // already selected
+  assert.strictEqual(A.APP.addSample().reps[0].mode, 'spot');
+});
+test('entering the Default vol it already has leaves the next row inheriting the previous one', () => {
+  A.__setS(A.defState());
+  const s = A.__getS(); s.samples[0].reps[0].volUl = 10;
+  A.APP.setDefVol('100.0');   // same value, another spelling
+  assert.strictEqual(A.APP.addSample().reps[0].volUl, 10);   // 55 counts at 10^-6 then read 5.5e9, not 5.5e8
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
