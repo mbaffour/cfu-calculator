@@ -609,7 +609,7 @@ function patchEl(x,y){
     const h=y.outerHTML;
     if(!_force&&x._h===h&&!x.contains(document.activeElement))return;
     x._h=h;
-  }
+  }else x._h=null;   // this element now shows something else: forget what it showed before
   Array.from(x.attributes).forEach(at=>{ if(!y.hasAttribute(at.name))x.removeAttribute(at.name); });
   Array.from(y.attributes).forEach(at=>{ if(x.getAttribute(at.name)!==at.value)x.setAttribute(at.name,at.value); });
   if(x.nodeName==='INPUT'){

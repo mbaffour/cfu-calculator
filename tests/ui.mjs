@@ -105,6 +105,27 @@ await test('changing Default vol after counts exist leaves counted rows alone bu
   eq(await page.evaluate(() => S.samples[1].reps[0].volUl), 10, 'new row volume');
 });
 
+// CAL-R1-07 / 11 / 15 — a refused entry is put back; the spot guard and Undo are visible.
+await test('a refused count (12.7) is reverted, the toast says why, and Tab still moves on', async (page) => {
+  await page.click(COUNT); await page.keyboard.type('12.7'); await page.keyboard.press('Tab');
+  ok((await active(page)).startsWith('Dilution exponent'), 'focus after Tab was ' + (await active(page)));
+  eq(await page.inputValue(COUNT), '', 'count box after the refusal');
+  ok(/whole number/.test(await page.textContent('#toast')), 'toast: ' + (await page.textContent('#toast')));
+});
+await test('a Spot row left at 100 µL shows the "spot at 100 µL?" flag', async (page) => {
+  await page.click('#samples .chip:has-text("Spot")');
+  await page.click(COUNT); await page.keyboard.type('12'); await page.keyboard.press('Tab');
+  ok(/spot at 100/.test(await page.textContent('#samples .flag')), 'flag: ' + (await page.textContent('#samples .flag')));
+});
+await test('deleting a sample offers Undo in the toast, and clicking it restores the sample with its count', async (page) => {
+  await page.click(COUNT); await page.keyboard.type('55'); await page.keyboard.press('Tab');
+  await page.click('#samples button[title="Delete sample"]');
+  eq(await page.evaluate(() => S.samples.length), 0, 'after delete');
+  await page.click('#toast button:has-text("Undo")');
+  eq(await page.evaluate(() => S.samples.length), 1, 'after undo');
+  eq(await page.inputValue(COUNT), '55', 'count restored');
+});
+
 // CAL-R1-05 / 06 — phone width.
 await test('no sideways page scroll at 390 px, and the titer is on screen next to the count', async (page) => {
   const w = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
