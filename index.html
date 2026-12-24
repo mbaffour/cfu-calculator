@@ -85,6 +85,9 @@ tr.off td.cfu{text-decoration:line-through}
   background:var(--text);color:var(--bg);padding:8px 18px;border-radius:8px;font-size:.85rem;
   pointer-events:none;transition:all .25s;text-align:center}
 #toast .msg:not(:empty){margin-bottom:4px}
+/* a faded toast is only transparent: hide its button too, so it cannot be focused or pressed */
+#toast button{visibility:hidden;transition:visibility .25s}
+#toast.show button{visibility:visible;transition:none}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 #toast.show.act button{pointer-events:auto}
 footer{margin-top:40px;color:var(--text3);font-size:.78rem}

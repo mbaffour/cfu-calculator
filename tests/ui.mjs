@@ -330,6 +330,20 @@ await test('once the Undo toast has faded, a later message does not bring the bu
   eq(await page.locator('#toast button').count(), 0, 'Undo buttons');
 });
 
+// CAL-V1-05 — a faded toast must not keep a button that can still be focused and pressed.
+await test('the Undo button cannot be focused once the toast has faded, and can again for the next delete', async (page) => {
+  await setup(page, 'quick', false);
+  const del = page.locator('#samples button[title="Delete sample"]');
+  const takesFocus = () => page.evaluate(() => { const b = document.querySelector('#toast button'); b.focus(); return document.activeElement === b; });
+  await del.last().click();
+  eq(await takesFocus(), true, 'while shown');
+  await page.evaluate(() => { document.activeElement.blur(); document.getElementById('toast').classList.remove('show'); });   // as its timer does
+  await page.waitForTimeout(400);
+  eq(await takesFocus(), false, 'after fading');
+  await del.last().click();
+  eq(await takesFocus(), true, 'after the next delete');
+});
+
 await browser.close();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
