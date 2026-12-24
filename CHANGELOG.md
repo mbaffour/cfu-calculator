@@ -2,6 +2,74 @@
 
 All notable changes to this project are documented here.
 
+## 1.3.0 — 2026-12
+
+Loop-2026-12 review round 1 (finding ids CAL-R1-nn; see `LOOP-2026-12.md`). The
+twin repo carries the identical change.
+
+### Numbers change
+
+- **Numbers change: the raw export's titer cell for a replicate that scored zero
+  is now 0 (was blank).** Example: 50 / 0 / 60 colonies at 10⁻⁶, 100 µL exports
+  5.0e8, 0, 6.0e8 (was 5.0e8, blank, 6.0e8), so `AVERAGE` of the raw column is
+  3.667e8 like the Summary mean (was 5.5e8, +50 %). Nothing on screen changes.
+  (CAL-R1-02)
+- **Numbers change: dilution entries that were accepted and gave a titer from an
+  implausible exponent are now refused.** An exponent above 20 (e.g. `100` gave
+  5.50×10¹⁰² for 55 colonies; with factor 5, `625` gave k=625), and the two-/
+  three-digit integers that are a whole power of the factor (`10`, `100` at
+  factor 10; `25`, `625` at factor 5), which were read as exponents 10, 100, 25,
+  625 although they are also valid folds. Exponents 13–20 are accepted with a
+  warning. Every plausible entry that parsed before gives the same exponent as
+  before (`6`, `-6`, `1e-6`, `10^-6`, `1000000`, and `11`/`12`). (CAL-R1-04)
+- **Numbers change: volume, dilution factor and count are no longer silently
+  changed.** A volume of 0.5 µL now computes as 0.5 µL (was stored as 1 µL, so
+  the titer was half the true value: 12 colonies at 10⁻³ gives 2.40×10⁷, was
+  1.20×10⁷); 0, a negative or non-numeric volume is refused (was 1 µL). A
+  dilution factor of 3.16 is used as typed (was rounded to 3: 40 colonies at
+  k=2, 100 µL gives 3994.24, was 3600) and 1.5 is used as 1.5 (was 2); 0, 1,
+  empty or non-numeric is refused (was 10 or 2). A count of 12.7 is refused
+  (was rounded to 13). (CAL-R1-07)
+
+### Fixed
+
+- **Focus and clicks survive an edit (P1).** Every edit rebuilt the page, so Tab
+  after typing a count landed on the page body and a click on a button right
+  after an edit was swallowed. The page is now patched in place. (CAL-R1-01)
+- **Default vol and New replicate mode reach the rows (P1).** They update empty
+  rows still on the old default and the next row you add; a row with a count is
+  never changed. (CAL-R1-03)
+- **Phone width (P2).** The page no longer scrolls sideways at 390 px, and the
+  quick table and Replicates tables stack so the titer sits beside the count.
+  (CAL-R1-05, CAL-R1-06)
+- **Excel export.** A control character in a sample name no longer makes the
+  .xlsx unreadable. (CAL-R1-08)
+- **Statistics are defined where shown (P2).** Summary table prints what n, SD
+  and CV% are; a sample with replicates at different dilutions gets a note; the
+  Summary export gains `window_plate_min/max`, `window_spot_min/max`, `sd_type`
+  and `app_version` columns at the end. (CAL-R1-10)
+- **Spot row at a plate volume** shows a "spot at N µL?" flag. (CAL-R1-11)
+- **Saved data that cannot be read** (a sample without replicates, non-numeric
+  fields) no longer blanks the page. (CAL-R1-13)
+- **Undo** for delete sample / replicate. (CAL-R1-15)
+- **Display.** `sci()` no longer prints `10.0×10⁸` (999600000 shows 1.00×10⁹; 9996
+  shows 1.00×10⁴, was 10000); CSV downloads carry a UTF-8 BOM. (CAL-R1-16)
+- **Count window** min above max is refused; dark-mode primary buttons and
+  muted text meet WCAG AA contrast. (CAL-R1-17)
+
+### Tests
+
+- `tests/run.mjs` 23 → 57 tests; `tests/twin-check.mjs` now compares 51 items
+  (exports, render, handlers, constants, CSS), takes `TWIN_DIR`, fails under
+  `CI=1` when the sibling is missing; new `tests/ui.mjs` (Playwright). (CAL-R1-12)
+- Two existing tests were changed on purpose: `parseCount('12.6')` is now an
+  error (was 13), and the spot-window test uses a 10 µL spot volume (a 100 µL
+  spot row now carries the new flag).
+
+### Deferred
+
+- CAL-R1-14 (an optional pooled titer for dilution series) is the owner's call.
+
 ## 1.2.0 — 2026-09-14
 
 Fixes from the 2026-09 audit (`AUDIT-2026-09.md`), ported from the identical
