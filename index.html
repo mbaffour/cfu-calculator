@@ -246,9 +246,12 @@ function dilHeaderLabel(factor){
 function sci(n,digits){
   if(!isFinite(n))return'—';
   if(n===0)return'0';
-  const e=Math.floor(Math.log10(Math.abs(n)));
-  if(e>=-2&&e<=3)return String(+n.toPrecision(digits||3));
-  const m=(n/Math.pow(10,e)).toPrecision(digits||3);
+  const d=digits||3;
+  let e=Math.floor(Math.log10(Math.abs(n)));
+  let m=(n/Math.pow(10,e)).toPrecision(d);
+  // rounding can carry the mantissa up to 10 (9.996 -> "10.0"): move it into the exponent
+  if(Math.abs(+m)>=10){ e+=1; m=(n/Math.pow(10,e)).toPrecision(d); }
+  if(e>=-2&&e<=3)return String(+n.toPrecision(d));
   const sup=String(Math.abs(e)).split('').map(d=>'⁰¹²³⁴⁵⁶⁷⁸⁹'[+d]).join('');
   return m+'×10'+(e<0?'⁻':'')+sup;
 }
@@ -463,19 +466,53 @@ function defState(){
           samples:[{id:_id('s'), name:'Sample 1', reps:[defRep(5,100,'plate')]}]};
 }
 let S=null;
+// Saved state comes from localStorage, which can hold anything (an older
+// version, a hand edit, a half-written save). A sample without replicates, or a
+// replicate with a non-numeric field, used to throw inside render and leave an
+// empty page. Every field is checked here: valid data passes through unchanged,
+// an invalid field falls back to its default, and a state that is not ours at
+// all returns null (the caller starts fresh).
+function normState(st){
+  if(!st||typeof st!=='object'||st.v!==1||!Array.isArray(st.samples))return null;
+  const fin=x=>typeof x==='number'&&isFinite(x);
+  const out=Object.assign({},st);
+  out.mode=st.mode==='spot'?'spot':'plate';
+  out.factor=(fin(st.factor)&&st.factor>1)?st.factor:10;
+  out.defVolUl=(fin(st.defVolUl)&&st.defVolUl>0)?st.defVolUl:100;
+  out.name=typeof st.name==='string'?st.name:'';
+  out.date=typeof st.date==='string'?st.date:today();
+  const okw=a=>Array.isArray(a)&&a.length===2&&fin(a[0])&&fin(a[1])&&a[0]<=a[1];
+  const w=(st.window&&typeof st.window==='object')?st.window:{};
+  out.window={plate:okw(w.plate)?w.plate:defWindow().plate, spot:okw(w.spot)?w.spot:defWindow().spot};
+  _seq=(fin(st.seq)&&st.seq>0)?st.seq:1000;
+  const seen=new Set();
+  const uid=(id,p)=>{
+    if(typeof id==='string'&&id&&!seen.has(id)){ seen.add(id); return id; }
+    let n; do{ n=_id(p); }while(seen.has(n));
+    seen.add(n); return n;
+  };
+  out.samples=st.samples.filter(s=>s&&typeof s==='object').map((s,i)=>{
+    const reps=(Array.isArray(s.reps)?s.reps:[]).filter(r=>r&&typeof r==='object').map(r=>({
+      id:uid(r.id,'r'),
+      colonies:(fin(r.colonies)&&r.colonies>=0)?r.colonies:null,
+      k:(fin(r.k)&&r.k>=0)?r.k:5,
+      volUl:(fin(r.volUl)&&r.volUl>0)?r.volUl:out.defVolUl,
+      // saved before mode was per-replicate: inherit the old session-wide mode
+      mode:(r.mode==='spot'||r.mode==='plate')?r.mode:out.mode,
+      tntc:!!r.tntc, excl:!!r.excl}));
+    return {id:uid(s.id,'s'), name:(typeof s.name==='string'&&s.name)?s.name:'Sample '+(i+1),
+            reps:reps.length?reps:[defRep(5,out.defVolUl,out.mode)]};
+  });
+  // Saved before the quick view existed: single-rep data reads naturally as a
+  // quick table, multi-rep data belongs in the replicates view.
+  if(st.view!=='quick'&&st.view!=='full')
+    out.view=out.samples.some(s=>s.reps.length>1)?'full':'quick';
+  return out;
+}
 function load(){
   try{
     const raw=localStorage.getItem(LS_KEY);
-    if(raw){ const st=JSON.parse(raw); if(st&&st.v===1&&Array.isArray(st.samples)){ _seq=st.seq||1000;
-      // Saved before the quick view existed: single-rep data reads naturally
-      // as a quick table, multi-rep data belongs in the replicates view.
-      if(st.view!=='quick'&&st.view!=='full')
-        st.view=st.samples.some(s=>s.reps&&s.reps.length>1)?'full':'quick';
-      // Migrate state saved before the count window was configurable and
-      // before mode moved from session-wide to per-replicate.
-      if(!st.window)st.window=defWindow();
-      st.samples.forEach(s=>(s.reps||[]).forEach(r=>{ if(!r.mode)r.mode=st.mode||'plate'; }));
-      return st; } }
+    if(raw){ const st=normState(JSON.parse(raw)); if(st)return st; }
   }catch(e){}
   return defState();
 }
@@ -784,6 +821,9 @@ function sumRows(){
   return rows;
 }
 function toCsv(rows){ return rows.map(r=>r.map(csvCell).join(',')).join('\r\n'); }
+// The downloaded CSV starts with a UTF-8 byte-order mark so Excel on Windows reads
+// names like "ΔgpX µ-lysate" as UTF-8 instead of showing mojibake. (toCsv itself has none.)
+function csvFile(rows){ return '\uFEFF'+toCsv(rows); }
 function toast(msg){
   const t=document.getElementById('toast');
   t.textContent=msg; t.classList.add('show');
@@ -892,8 +932,8 @@ window.APP={
     if(!confirm('Clear all samples and settings? This cannot be undone.'))return;
     S=defState(); render(); toast('Cleared');
   },
-  csvRaw(){ _dl(toCsv(rawRows()),baseName()+'-raw.csv','text/csv'); toast('✓ Raw CSV downloaded'); },
-  csvSum(){ _dl(toCsv(sumRows()),baseName()+'-summary.csv','text/csv'); toast('✓ Summary CSV downloaded'); },
+  csvRaw(){ _dl(csvFile(rawRows()),baseName()+'-raw.csv','text/csv'); toast('✓ Raw CSV downloaded'); },
+  csvSum(){ _dl(csvFile(sumRows()),baseName()+'-summary.csv','text/csv'); toast('✓ Summary CSV downloaded'); },
   xlsx(){
     try{
       _dl(buildXlsx([{name:'Raw counts',rows:rawRows()},{name:'Summary',rows:sumRows()}]),

@@ -378,5 +378,57 @@ test('buildXlsx with such a name: no XML part of the output (read back out of th
   assert.ok(parts >= 5, 'read ' + parts + ' parts');
 });
 
+
+// ── CAL-R1-13: unreadable saved data never blanks the page ─────────────────
+const saved = (obj) => { A.__ls.setItem(A.LS_KEY, typeof obj === 'string' ? obj : JSON.stringify(obj)); return A.load(); };
+test('load: a saved sample with no replicates gets one blank replicate (used to throw in render and show nothing)', () => {
+  const st = saved({ v: 1, samples: [{ id: 's1', name: 'x' }] });
+  assert.strictEqual(st.samples.length, 1);
+  assert.strictEqual(st.samples[0].reps.length, 1);
+  A.__setS(st); assert.doesNotThrow(() => { A.APP.set('view', 'quick'); A.APP.set('view', 'full'); });
+});
+test('load: non-numeric fields fall back to defaults, valid ones are kept', () => {
+  const st = saved({ v: 1, factor: 'x', defVolUl: -3, window: { plate: [300, 200] },
+    samples: [{ id: 's1', name: 'x', reps: [{ id: 'r1', colonies: 'abc', k: 'x', volUl: -3, mode: 'weird' },
+                                          { id: 'r2', colonies: 7, k: 4, volUl: 10, mode: 'spot', tntc: 1 }] }] });
+  assert.strictEqual(st.factor, 10); assert.strictEqual(st.defVolUl, 100);
+  assert.deepStrictEqual(Array.from(st.window.plate), Array.from(A.defWindow().plate));
+  const [a, b] = st.samples[0].reps;
+  assert.strictEqual(a.colonies, null); assert.strictEqual(a.k, 5); assert.strictEqual(a.volUl, 100); assert.strictEqual(a.mode, 'plate');
+  assert.strictEqual(b.colonies, 7); assert.strictEqual(b.k, 4); assert.strictEqual(b.volUl, 10); assert.strictEqual(b.mode, 'spot'); assert.strictEqual(b.tntc, true);
+});
+test('load: a good saved state comes back unchanged (no data is altered by the check)', () => {
+  A.__setS(A.defState()); const s = A.__getS();
+  s.name = 'run'; s.date = '2026-12-01'; s.factor = 3.16; s.defVolUl = 0.5; s.view = 'full';
+  s.samples[0].reps[0].colonies = 0; s.samples[0].reps.push(A.defRep(6, 10, 'spot')); s.samples[0].reps[1].colonies = 12; s.samples[0].reps[1].excl = true;
+  const json = JSON.stringify(s);
+  assert.strictEqual(JSON.stringify(saved(json)), json);
+});
+test('load: not-ours JSON or garbage starts fresh', () => {
+  assert.strictEqual(saved('{"v":2,"samples":[]}').samples.length, 1);
+  assert.strictEqual(saved('not json').samples.length, 1);
+});
+
+
+// ── CAL-R1-16: sci() never prints a mantissa of 10; CSV downloads carry a BOM ─
+test('sci: a mantissa that rounds up to 10 carries into the exponent', () => {
+  assert.strictEqual(A.sci(999600000), '1.00×10⁹');   // was 10.0×10⁸
+  assert.strictEqual(A.sci(9.999e9), '1.00×10¹⁰');    // was 10.0×10⁹
+  assert.strictEqual(A.sci(9996), '1.00×10⁴');        // was 10000
+  assert.ok(!/^10\.0/.test(A.sci(0.009995)), A.sci(0.009995));
+  assert.strictEqual(A.sci(-999600000), '-1.00×10⁹');
+});
+test('sci: ordinary values are unchanged', () => {
+  assert.strictEqual(A.sci(5.5e8), '5.50×10⁸'); assert.strictEqual(A.sci(1.2e10), '1.20×10¹⁰');
+  assert.strictEqual(A.sci(1234), '1230'); assert.strictEqual(A.sci(0.05), '0.05');
+  assert.strictEqual(A.sci(0), '0'); assert.strictEqual(A.sci(NaN), '—'); assert.strictEqual(A.sci(3.2e-5), '3.20×10⁻⁵');
+});
+test('csvFile: the downloaded CSV starts with a UTF-8 BOM; toCsv does not', () => {
+  const rows = [['a', 'ΔgpX µ-lysate'], [1, 2]];
+  assert.strictEqual(A.csvFile(rows).charCodeAt(0), 0xFEFF);
+  assert.strictEqual(A.csvFile(rows).slice(1), A.toCsv(rows));
+  assert.notStrictEqual(A.toCsv(rows).charCodeAt(0), 0xFEFF);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
