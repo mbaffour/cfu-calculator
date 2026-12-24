@@ -828,7 +828,7 @@ function renderSummary(){
 // the mouse button is still down. Redrawing then moves rows and columns under the
 // pointer (a flag appears, a column widens) and the press is lost. So the state is
 // updated and saved at once, and only the redraw waits for the button to come up.
-let _held=false, _due=null;   // _due: the waiting redraw's `force` flag; null when none waits
+let _held=false, _downAt=0, _due=null;   // _due: the waiting redraw's `force` flag; null when none waits
 function release(){
   if(!_held)return;
   _held=false;
@@ -836,9 +836,12 @@ function release(){
 }
 function flushRender(){ if(_due!==null&&!_held)render(_due); }
 function watchPage(){
-  document.addEventListener('mousedown',e=>{ if(e.button===0)_held=true; },true);
+  document.addEventListener('mousedown',e=>{ if(e.button===0){ _held=true; _downAt=e.timeStamp; } },true);
   // every way a press can end, including those that never send mouseup
-  ['pointerup','mouseup','pointercancel','dragend','contextmenu','keydown'].forEach(t=>document.addEventListener(t,release,true));
+  ['pointerup','mouseup','pointercancel','dragend','contextmenu'].forEach(t=>document.addEventListener(t,release,true));
+  // a key ends the hold only once the press is old enough to be a lost mouseup:
+  // redrawing while the button is really down would move things under the pointer
+  document.addEventListener('keydown',e=>{ if(e.timeStamp-_downAt>1000)release(); },true);
   document.addEventListener('mousemove',e=>{ if(e.buttons===0)release(); },true);
   window.addEventListener('blur',release);
   // a typed-in row is patched even if its markup did not change (see patchEl),

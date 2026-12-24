@@ -203,6 +203,7 @@ await test('a press whose mouseup never arrives does not freeze the page', async
   await page.waitForTimeout(150);
   eq(await name(), 'A', 'after the mouse moves with no button down');
   await stick('B');
+  await page.waitForTimeout(1100);   // a key within the first second is taken to be part of the press
   await page.keyboard.press('Shift');
   await page.waitForTimeout(150);
   eq(await name(), 'B', 'after a key press');
@@ -369,6 +370,29 @@ await test('an empty count box given "40e" is blanked when focus leaves', async 
   eq(await stored(page), null, 'stored count');
   eq(await page.$eval(COUNT, (e) => e.validity.badInput), false, 'the box still shows text that is not stored');
 });
+
+// A key pressed while the button is still down must not redraw the page under it.
+for (const [width, view, spot, typed, label, target, want] of [
+  [390, 'one row', false, '55', 'Add sample', 'button:has-text("Add sample")', 'S.samples.length === 2'],
+  [640, 'quick', false, '55', 'Add sample', 'button:has-text("Add sample")', 'S.samples.length === 4'],
+  [1280, 'quick', false, '0', 'Spot chip on a later row', '#samples .chip:has-text("Spot") >> nth=2', 'S.samples[2].reps[0].mode === "spot"'],
+  [1280, 'full', true, '55', 'Excl box', '#samples input[aria-label^="Exclude"] >> nth=0', 'S.samples[0].reps[0].excl === true'],
+]) {
+  for (const key of ['Shift', 'ArrowRight']) {
+    await test(`${key} pressed during a press does not lose it: ${label} (${width} px)`, async (page) => {
+      if (view !== 'one row') await setup(page, view, spot);   // on a longer page scroll anchoring hides the shift
+      await page.locator(COUNT).first().click(); await page.keyboard.type(typed);
+      const t = page.locator(target); await t.scrollIntoViewIfNeeded();
+      const b = await t.boundingBox();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down();
+      await page.keyboard.press(key);
+      await page.waitForTimeout(150);
+      await page.mouse.up();
+      await page.waitForTimeout(150);
+      ok(await page.evaluate(want), 'the press was lost: ' + want);
+    }, { width, height: 900 });
+  }
+}
 
 await browser.close();
 console.log(`\n${pass} passed, ${fail} failed`);
