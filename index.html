@@ -408,7 +408,9 @@ function zip(files){
 
 // ── minimal real .xlsx (ZIP of XML parts; strings inline, numbers numeric) ──
 function _colName(i){ var s=''; i++; while(i>0){ var r=(i-1)%26; s=String.fromCharCode(65+r)+s; i=(i-1-r)/26; } return s; }
-function _xmlEsc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+// XML 1.0 cannot carry most control characters even escaped; one in a sample name
+// (a paste, a scanner) made the whole .xlsx unreadable ("repair?"). They are dropped.
+function _xmlEsc(s){ return String(s==null?'':s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function _sheetXml(rows){
   var out=['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
     '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'];

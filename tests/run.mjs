@@ -355,5 +355,28 @@ test('setDefVol refuses 0 and text instead of storing 1', () => {
   A.APP.setDefVol('0.5'); assert.strictEqual(s.defVolUl, 0.5);
 });
 
+
+// ── CAL-R1-08: a control character in a name must not corrupt the .xlsx ────
+test('_xmlEsc / _sheetXml strip XML-illegal control characters (sample name "Lysate\\u0001A\\u000b")', () => {
+  const name = 'Lysate\u0001A\u000b\u0000B\uFFFE';
+  assert.strictEqual(A._xmlEsc(name), 'LysateAB');
+  const xml = A._sheetXml([[name, 5]]);
+  assert.ok(!/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/.test(xml), 'no illegal character reaches the sheet XML');
+  assert.ok(xml.includes('LysateAB'));
+  // tab, newline, ampersand and normal text are untouched
+  assert.strictEqual(A._xmlEsc('a\tb\nc & <d> "e" µ'), 'a\tb\nc &amp; &lt;d&gt; &quot;e&quot; µ');
+});
+test('buildXlsx with such a name: no XML part of the output (read back out of the stored ZIP) holds an illegal control character', () => {
+  const out = Buffer.from(A.buildXlsx([{ name: 'Raw\u0001', rows: [['Lysate\u0001A', 1]] }]));
+  let off = 0, parts = 0;
+  while (out.readUInt32LE(off) === 0x04034b50) {           // walk the local file headers (stored, no compression)
+    const size = out.readUInt32LE(off + 18), nl = out.readUInt16LE(off + 26), xl = out.readUInt16LE(off + 28);
+    const name = out.toString('utf8', off + 30, off + 30 + nl), body = out.toString('utf8', off + 30 + nl + xl, off + 30 + nl + xl + size);
+    assert.ok(!/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/.test(body), name + ' holds a control character');
+    off += 30 + nl + xl + size; parts++;
+  }
+  assert.ok(parts >= 5, 'read ' + parts + ' parts');
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
