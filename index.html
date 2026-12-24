@@ -271,40 +271,65 @@ function parseCount(raw){
 //   "-6"       shorthand for "this is a 10^-6 dilution" (a base-10 fold)
 //   "1e-6"     decimal fold notation (a base-10 fold)
 //   "10^-6"    explicit scientific notation (a base-10 fold)
-//   "1000000"  the fold written out in full (a base-10 fold) — any plain
-//              integer at or above FOLD_THRESHOLD is read as a fold rather
-//              than a literal exponent, since no real dilution series
-//              runs to a three-digit exponent
-// A negative or otherwise invalid value is rejected with a message; it is
-// never silently clamped to 0 (which used to turn "-6" into "neat", a
-// 10^6 error).
+//   "1/1e6"    the dilution as a fraction ("1/1000000" too)
+//   "1000000"  the fold written out in full — any plain integer at or above
+//              FOLD_THRESHOLD is read as a fold rather than a literal exponent
+// A plain integer between 10 and FOLD_THRESHOLD is where "exponent" and "fold"
+// collide (is "100" 10^-100 or a 100-fold dilution?). It is never guessed:
+// one that is a whole power of the factor is refused as ambiguous, the rest
+// are exponents and must be plausible (K_MAX). Positive powers ("1e6", "10^6")
+// are refused with a hint, never read as their reciprocal. A negative or
+// otherwise invalid value is rejected with a message; it is never silently
+// clamped to 0 (which used to turn "-6" into "neat", a 10^6 error).
+// A result may carry `warn` (an unusual but accepted exponent) for the caller
+// to show.
 const FOLD_THRESHOLD=1000;
+const K_MAX=20, K_WARN=13;
 function parseDilution(raw,factor){
-  const s=String(raw==null?'':raw).trim();
+  const s=String(raw==null?'':raw).trim().replace(/\u2212/g,'-');
   if(s==='')return{error:'Enter a dilution'};
+  const HOWTO='Enter a dilution as an exponent (6), a fold (1000000), or 10^-6 / 1e-6 / 1/1e6';
+  const POSITIVE=v=>({error:'"'+v+'" is a positive power. A dilution is a negative power: write 10^-6 or 1e-6 (or just the exponent, 6)'});
+  function kResult(k){
+    if(!(k<=K_MAX))return{error:'A dilution exponent of '+(isFinite(k)?k:'that size')+' is implausible (the largest accepted is '+K_MAX+') — check the value'};
+    if(k>=K_WARN)return{k,warn:'Dilution exponent '+k+' is unusually high — check it'};
+    return{k};
+  }
   function foldToK(fold){
     if(!(fold>1))return{error:'Dilution fold must be greater than 1'};
     const rawK=Math.log(fold)/Math.log(factor);
     const k=Math.round(rawK);
     if(Math.abs(rawK-k)>1e-6)
       return{error:'A '+fold+'-fold dilution is not a whole power of the dilution factor ('+factor+')'};
-    if(k>50)return{error:'That dilution is implausibly large — check the value'};
-    return{k};
+    return kResult(k);
   }
   let m;
-  if(m=s.match(/^10\^(-?\d+)$/))return foldToK(Math.pow(10,-Number(m[1])));
-  if(/^-?\d+(\.\d+)?e-?\d+$/i.test(s)){
+  if(m=s.match(/^10(⁻?)([⁰¹²³⁴⁵⁶⁷⁸⁹]+)$/)){
+    const e=Number(m[2].split('').map(d=>'⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(d)).join(''));
+    return m[1]?foldToK(Math.pow(10,e)):POSITIVE(s);
+  }
+  if(m=s.match(/^10\^([-+]?)(\d+)$/)){
+    if(m[1]!=='-'&&Number(m[2])>0)return POSITIVE(s);
+    return foldToK(Math.pow(10,Number(m[2])));
+  }
+  if(/^[-+]?\d+(\.\d+)?e[-+]?\d+$/i.test(s)){
     const val=Number(s);
     if(!isFinite(val)||val<=0)return{error:'Invalid dilution'};
+    if(val>1)return POSITIVE(s);
     return foldToK(1/val);
   }
+  if(m=s.match(/^1\/(\d+(\.\d+)?(e[-+]?\d+)?)$/i))return foldToK(Number(m[1]));
   if(/^-?\d+$/.test(s)){
     const n=Number(s);
     if(n<0)return foldToK(Math.pow(10,-n));
     if(n>=FOLD_THRESHOLD)return foldToK(n);
-    return{k:n};
+    if(n<10)return{k:n};
+    const j=Math.log(n)/Math.log(factor), jr=Math.round(j);
+    if(jr>=1&&Math.abs(j-jr)<1e-9)
+      return{error:'"'+n+'" is ambiguous: as a fold it is exponent '+jr+', as an exponent it is '+n+'. Type '+jr+' for the fold, or write the fold in full (e.g. 1e-'+n+' for a 10-fold ladder) for exponent '+n};
+    return kResult(n);
   }
-  return{error:'Enter a dilution as an exponent (6), a fold (1000000), or 10^-6 / 1e-6'};
+  return{error:HOWTO};
 }
 // Encode a JS Date as an MS-DOS date/time pair for a ZIP local/central
 // directory header. DOS dates can't represent years before 1980; writing
@@ -817,7 +842,7 @@ window.APP={
     }else if(k==='k'){
       const p=parseDilution(v,S.factor);
       if(p.error){ toast(p.error); render(true); return; }
-      r.k=p.k;
+      r.k=p.k; if(p.warn)toast(p.warn);
     }else if(k==='volUl'){ r.volUl=Math.max(1,+v||r.volUl); }
     else if(k==='mode'){ r.mode=(v==='spot')?'spot':'plate'; }
     else if(k==='tntc'||k==='excl'){ r[k]=!!v; }

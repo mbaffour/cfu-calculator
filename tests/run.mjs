@@ -269,5 +269,42 @@ test('an empty row whose volume the user already typed is not overwritten by a n
   assert.strictEqual(s.samples[0].reps[0].volUl, 50);
 });
 
+
+// ── CAL-R1-04: a dilution entry is never silently misread ────────────────
+test('parseDilution: "10" and "100" are no longer read as 10^-10 / 10^-100 (ambiguous with a fold -> refused)', () => {
+  assert.match(A.parseDilution('10', 10).error, /ambiguous/);
+  assert.match(A.parseDilution('100', 10).error, /ambiguous/);
+  assert.ok(A.parseDilution('999', 10).error, 'an exponent of 999 is implausible');
+  assert.ok(A.parseDilution('21', 10).error);
+  assert.ok(A.parseDilution('300', 10).error);
+});
+test('parseDilution: unchanged for the documented forms (6, -6, 1e-6, 10^-6, 1000000)', () => {
+  ['6', '-6', '1e-6', '1E-6', '10^-6', '1000000', '1/1e6', '1/1000000', '\u22126', '10\u207b\u2076'].forEach((t) => {
+    const r = A.parseDilution(t, 10);
+    assert.strictEqual(r.k, 6, t + ' -> ' + JSON.stringify(r));
+    assert.ok(!r.warn, t);
+  });
+});
+test('parseDilution: 11-20 are plausible exponents (13+ with a warning), above that an error', () => {
+  assert.strictEqual(A.parseDilution('12', 10).k, 12); assert.ok(!A.parseDilution('12', 10).warn);
+  const w = A.parseDilution('15', 10); assert.strictEqual(w.k, 15); assert.match(w.warn, /unusually high/);
+  assert.strictEqual(A.parseDilution('1e-20', 10).k, 20);
+  assert.match(A.parseDilution('1e-30', 10).error, /implausible/);
+  assert.match(A.parseDilution('-30', 10).error, /implausible/);
+});
+test('parseDilution: factor != 10 — folds below 1000 that are whole powers of the factor are refused, not read as exponents', () => {
+  assert.strictEqual(A.parseDilution('3125', 5).k, 5);          // 5^5, written out in full
+  assert.strictEqual(A.parseDilution('5', 5).k, 5);             // a plain small integer is an exponent
+  assert.match(A.parseDilution('625', 5).error, /ambiguous/);   // 5^4 — was silently k=625
+  assert.match(A.parseDilution('25', 5).error, /ambiguous/);    // 5^2 — was silently k=25
+  assert.strictEqual(A.parseDilution('1024', 2).k, 10);
+  assert.match(A.parseDilution('16', 2).error, /ambiguous/);    // 2^4 vs exponent 16
+});
+test('parseDilution: positive powers get a clear message instead of "fold must be greater than 1"', () => {
+  ['1e2', '1E6', '1e+6', '10^6', '10^+6', '10\u2076'].forEach((t) => {
+    assert.match(A.parseDilution(t, 10).error, /negative power/, t);
+  });
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
