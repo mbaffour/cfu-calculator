@@ -344,6 +344,23 @@ await test('the Undo button cannot be focused once the toast has faded, and can 
   eq(await takesFocus(), true, 'after the next delete');
 });
 
+// CAL-V1-06 — on a phone the Summary note must not be squeezed into a column of single words.
+await test('a Summary row with the mixed-dilution note stays short at 390 px', async (page) => {
+  await page.evaluate((k) => {
+    APP.set('view', 'full');
+    const s = S.samples[0]; APP.addRep(s.id); APP.addRep(s.id);
+    s.reps.forEach((r, i) => APP.rep(s.id, r.id, k, ['55', '6', '0'][i]));
+    APP.rep(s.id, s.reps[1].id, 'k', '6'); APP.rep(s.id, s.reps[2].id, 'k', '7');
+  }, KEY);
+  const [h, noteW, cardW] = await page.evaluate(() => [
+    document.querySelector('#summary tbody tr').getBoundingClientRect().height,
+    document.querySelector('#summary td.note').getBoundingClientRect().width,
+    document.querySelector('#summary').clientWidth]);
+  ok(h < 150, 'row is ' + Math.round(h) + ' px tall');
+  ok(noteW <= cardW, 'the note (' + Math.round(noteW) + ' px) is wider than the card');
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), 'page scrolls sideways');
+}, { width: 390, height: 844 });
+
 await browser.close();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

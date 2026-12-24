@@ -101,6 +101,7 @@ footer a{color:var(--accent)}
    each cell (data-label); .u-free text, so the micro sign is never uppercased. */
 @media (max-width:640px){
   .wrap{padding:16px 12px 80px}
+  .sumtbl td.note:not(:empty){min-width:18em}   /* or a long note stacks one word per line */
   table.quick,table.quick tbody{display:block}
   table.quick thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
   table.quick tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 8px;
