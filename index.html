@@ -882,6 +882,18 @@ function toast(msg,undo){
 // The last deleted sample or replicate, kept so the toast's Undo can put it back.
 let _undo=null;
 
+// After a delete the pressed button belongs to the row that moved up, so a second
+// or held Enter would delete that one too. Focus goes to the row itself: Enter does
+// nothing there, and Tab carries on from the same place.
+function inSamples(){ const a=document.activeElement; return !!(a&&a.closest&&a.closest('#samples')); }
+function focusAfterDelete(rows,i){
+  const row=rows[Math.min(i,rows.length-1)];
+  if(!row){ if(document.activeElement)document.activeElement.blur(); return; }
+  row.setAttribute('tabindex','-1');
+  row.addEventListener('blur',()=>row.removeAttribute('tabindex'),{once:true});
+  row.focus({preventScroll:true});
+}
+
 // A new replicate inherits the previous one's dilution, volume and mode — in a
 // plating session those rarely change row to row — EXCEPT that changing the
 // Default vol / New replicate mode setting makes the very next new row take the
@@ -935,8 +947,9 @@ window.APP={
   },
   delSample(id){
     const i=S.samples.findIndex(s=>s.id===id); if(i<0)return;
-    const s=S.samples.splice(i,1)[0];
+    const s=S.samples.splice(i,1)[0], had=inSamples();
     _undo={kind:'sample',index:i,item:s}; render(); toast('Deleted "'+s.name+'"',true);
+    if(had)focusAfterDelete(document.querySelectorAll(S.view==='quick'?'#samples tbody tr':'#samples > .sample'),i);
   },
   undo(){
     const u=_undo; _undo=null; if(!u)return;
@@ -957,8 +970,12 @@ window.APP={
   delRep(sid,rid){
     const s=sampleById(sid); if(!s)return;
     const i=s.reps.findIndex(r=>r.id===rid); if(i<0)return;
-    const r=s.reps.splice(i,1)[0];
+    const r=s.reps.splice(i,1)[0], had=inSamples();
     _undo={kind:'rep',sid,index:i,item:r}; render(); toast('Deleted replicate '+(i+1)+' of "'+s.name+'"',true);
+    if(had){
+      const block=document.querySelectorAll('#samples > .sample')[S.samples.indexOf(s)];
+      focusAfterDelete(s.reps.length?block.querySelectorAll('tbody tr'):[block],i);
+    }
   },
   // Quick-table edits target the sample's first replicate (created if missing).
   q(sid,key,v){

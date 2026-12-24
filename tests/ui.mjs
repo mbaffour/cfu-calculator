@@ -208,6 +208,30 @@ await test('a press whose mouseup never arrives does not freeze the page', async
   eq(await name(), 'B', 'after a key press');
 });
 
+// CAL-V1-02 — Enter on a delete button deletes once; the next Enter must not take the row that moved up.
+await test('held or repeated Enter on a delete button deletes one sample', async (page) => {
+  await setup(page, 'quick', false);
+  await page.focus('#samples button[title="Delete sample"]');
+  for (let i = 0; i < 4; i++) await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  eq(await page.evaluate(() => S.samples.length), 2, 'after a held Enter');
+  await page.keyboard.press('Enter');
+  eq(await page.evaluate(() => S.samples.length), 2, 'after one more press');
+  await page.keyboard.press('Tab');
+  eq(await active(page), 'Sample name', 'Tab continues in the row that moved up');
+  eq(await page.evaluate(() => document.activeElement.value), 'Sample 2', 'which row');
+});
+await test('the same for Delete sample and delete replicate in the Replicates view, last one included', async (page) => {
+  await setup(page, 'full', false);
+  await page.locator('button:has-text("Delete sample")').last().focus();
+  await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
+  eq(await page.evaluate(() => S.samples.length), 2, 'samples');
+  await page.evaluate(() => { APP.addRep(S.samples[0].id); APP.addRep(S.samples[0].id); });
+  await page.focus('#samples button[title="Delete replicate"]');
+  await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
+  eq(await page.evaluate(() => S.samples[0].reps.length), 2, 'replicates');
+});
+
 await browser.close();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
