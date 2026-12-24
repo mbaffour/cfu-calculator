@@ -260,6 +260,46 @@ await test('a count box left holding "40e" is blanked, as the stored count is', 
   eq(await page.$eval(COUNT, (e) => e.validity.badInput), false, 'the box still shows text that is not stored');
 });
 
+// CAL-V2-01 — the redraw that waited for the button must not overwrite text typed since.
+const second = (page) => page.evaluate((k) => S.samples[1].reps[0][k], KEY);
+await test('typing into the next box before the button comes up is kept', async (page) => {
+  await page.evaluate(() => APP.addSample());
+  const box = page.locator(COUNT);
+  await box.nth(0).click(); await page.keyboard.type('55');
+  const b = await box.nth(1).boundingBox();
+  await page.mouse.move(b.x + 20, b.y + b.height / 2); await page.mouse.down();
+  await page.keyboard.type('7'); await page.mouse.up();
+  await page.waitForTimeout(150);
+  eq(await box.nth(1).inputValue(), '7', 'box after the redraw');
+  await page.keyboard.type('3'); await page.keyboard.press('Tab');
+  eq(await second(page), 73, 'stored count');
+  eq(await stored(page), 55, 'the first count');
+});
+await test('the same for a key pressed between the release and the redraw', async (page) => {
+  await page.evaluate(() => APP.addSample());
+  await page.evaluate(([k, sel]) => {
+    const fire = (t) => document.body.dispatchEvent(new MouseEvent(t, { bubbles: true, button: 0 }));
+    fire('mousedown');
+    APP.q(S.samples[0].id, k, '55');   // the first box commits during the press
+    document.querySelectorAll(sel)[1].focus();
+    fire('mouseup');
+    document.execCommand('insertText', false, '7');   // before the redraw's timer runs
+  }, [KEY, COUNT]);
+  await page.waitForTimeout(150);
+  ok(await titerShown(page), 'the redraw did not run');
+  eq(await page.locator(COUNT).nth(1).inputValue(), '7', 'box after the redraw');
+  await page.keyboard.press('Tab');
+  eq(await second(page), 7, 'stored count');
+});
+
+// Guard: a committed entry is not "still being typed", even with the cursor left in the box.
+await test('a dilution refused on Enter is put back in the box that still has focus', async (page) => {
+  const box = page.locator('#samples input[aria-label^="Dilution exponent"]');
+  await box.fill('abc'); await box.press('Enter');
+  eq(await box.inputValue(), '5', 'box after the refusal');
+  ok((await active(page)).startsWith('Dilution exponent'), 'focus moved: ' + (await active(page)));
+});
+
 await browser.close();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -619,6 +619,9 @@ function patchEl(x,y){
   if(x.nodeName==='INPUT'){
     // the value PROPERTY is what the user sees; it stops following the attribute once edited
     if(x.type==='checkbox'){ if(x.checked!==y.checked)x.checked=y.checked; }
+    // a redraw that waited for the mouse button can arrive after typing has begun in
+    // the next box; that text is not committed yet (no change event), so leave it
+    else if(x._typing&&x===document.activeElement){}
     // (a number box holding unreadable text such as "40e" also reports "", so it is reset by its badInput flag)
     else if(x.value!==y.value||(x.type==='number'&&x.validity&&x.validity.badInput))x.value=y.value;
     return;
@@ -835,7 +838,8 @@ function watchPage(){
   window.addEventListener('blur',release);
   // a typed-in row is patched even if its markup did not change (see patchEl),
   // so its boxes go back to showing what is stored
-  document.addEventListener('input',e=>{ for(let n=e.target;n;n=n.parentNode)n._h=null; },true);
+  document.addEventListener('input',e=>{ e.target._typing=true; for(let n=e.target;n;n=n.parentNode)n._h=null; },true);
+  document.addEventListener('change',e=>{ e.target._typing=false; },true);   // runs before the box's own handler
 }
 function render(force){
   if(_held){ _due=!!(_due||force); save(); return; }
