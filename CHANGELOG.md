@@ -2,6 +2,30 @@
 
 All notable changes to this project are documented here.
 
+## 1.3.1 — 2026-12
+
+Loop-2026-12 review round 2 (finding ids CAL-V1-nn, from the check of 1.3.0).
+No computed value, default or export column changes. The twin repo carries the
+identical change.
+
+### Fixed
+
+- **A press right after typing is no longer lost (P1).** Leaving a box redrew the
+  page while the mouse button was still down, so whatever was under the pointer
+  could move away (a flag appears, a column widens): at phone width the first
+  press on "Add sample" did nothing, and at wider screens the same happened to
+  delete buttons, mode chips, "+ Replicate" and the Excl box. The value is stored
+  at once; the redraw now waits for the button to come up. (CAL-V1-01)
+- **Enter on a delete button deletes one row (P2).** A second or held Enter deleted
+  the row that moved up. Focus now goes to that row, where Enter does nothing and
+  Tab carries on. (CAL-V1-02)
+- **Boxes show what is stored (P2).** A dilution typed as `-6` or `1e-6`, a cleared
+  sample name, or a count left as `40e` stayed on screen after the box lost focus.
+  (CAL-V1-03)
+- **The "ambiguous dilution" message only suggests entries that are accepted (P2).**
+  It could suggest `1e-100` or `1e-16` (factor 2), which were then refused. Which
+  entries are accepted has not changed. (CAL-V1-04)
+
 ## 1.3.0 — 2026-12
 
 Loop-2026-12 review round 1 (finding ids CAL-R1-nn; see `LOOP-2026-12.md`). The
@@ -35,7 +59,8 @@ twin repo carries the identical change.
 
 - **Focus and clicks survive an edit (P1).** Every edit rebuilt the page, so Tab
   after typing a count landed on the page body and a click on a button right
-  after an edit was swallowed. The page is now patched in place. (CAL-R1-01)
+  after an edit was swallowed. The page is now patched in place. (CAL-R1-01;
+  a press could still be lost where the redraw moved things, fixed in 1.3.1.)
 - **Default vol and New replicate mode reach the rows (P1).** They update empty
   rows still on the old default and the next row you add; a row with a count is
   never changed. (CAL-R1-03)

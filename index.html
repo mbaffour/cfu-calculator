@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CFU Calculator</title>
 <meta name="description" content="Colony counts to CFU/mL — name samples, log replicates at any dilution and plating volume, get mean ± SD, and export to Excel.">
-<meta name="app-version" content="1.3.0">
+<meta name="app-version" content="1.3.1">
 <style>
 :root{
   --bg:#f6f7f5; --surface:#ffffff; --surface2:#eef1ec; --border:#d7ddd3; --border2:#c3ccbd;
@@ -187,7 +187,7 @@ footer a{color:var(--accent)}
 
 // Kept equal to <meta name="app-version"> (a test checks); written into the Summary
 // export so a spreadsheet seen months later says which version made it.
-const APP_VERSION='1.3.0';
+const APP_VERSION='1.3.1';
 // What sd / cv_pct mean. Shown in the Summary table and exported as a column.
 const SD_TYPE='sample SD (n-1) of the per-replicate titers, arithmetic scale; cv_pct = sd / mean x 100; out-of-window replicates included, TNTC and excluded dropped';
 
