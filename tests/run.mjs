@@ -164,7 +164,7 @@ test('countWindow: configurable via S.window', () => {
 test('repFlag: the SAME count flags differently depending on ITS OWN replicate mode', () => {
   A.__setS({ window: A.defWindow() }); // plate 30-300, spot 3-30
   const plateRep = A.defRep(6, 100, 'plate'); plateRep.colonies = 25; // <30 -> low
-  const spotRep = A.defRep(6, 100, 'spot'); spotRep.colonies = 25;    // within 3-30 -> ok
+  const spotRep = A.defRep(6, 10, 'spot'); spotRep.colonies = 25;    // within 3-30 -> ok
   assert.strictEqual(A.repFlag(plateRep).txt, '< 30');
   assert.strictEqual(A.repFlag(spotRep).txt, 'ok');
 });
@@ -428,6 +428,55 @@ test('csvFile: the downloaded CSV starts with a UTF-8 BOM; toCsv does not', () =
   assert.strictEqual(A.csvFile(rows).charCodeAt(0), 0xFEFF);
   assert.strictEqual(A.csvFile(rows).slice(1), A.toCsv(rows));
   assert.notStrictEqual(A.toCsv(rows).charCodeAt(0), 0xFEFF);
+});
+
+
+// ── CAL-R1-17: an inverted count window is refused ─────────────────────────
+test('setWindow: a minimum above the maximum is refused with a message and the window is unchanged', () => {
+  A.__setS(A.defState()); const s = A.__getS(), before = Array.from(s.window.plate);
+  A.APP.setWindow('plate', 0, '400');
+  assert.deepStrictEqual(Array.from(s.window.plate), before);
+  assert.match(A.__doc.getElementById('toast').textContent, /cannot be above the maximum/);
+  A.APP.setWindow('plate', 1, '500'); A.APP.setWindow('plate', 0, '400');
+  assert.deepStrictEqual(Array.from(s.window.plate), [400, 500]);
+  A.APP.setWindow('spot', 1, '2'); assert.ok(A.__getS().window.spot[1] >= A.__getS().window.spot[0]);
+});
+
+
+// ── CAL-R1-11: a Spot row left at a full-plate volume is flagged (not blocked) ─
+test('repFlag: a counted Spot row at 100 µL warns; at a spot volume it does not; a plate row at 100 µL does not', () => {
+  A.__setS({ window: A.defWindow() });
+  const spot100 = A.defRep(6, 100, 'spot'); spot100.colonies = 12;
+  const f = A.repFlag(spot100); assert.strictEqual(f.cls, 'warn'); assert.strictEqual(f.txt, 'spot at 100 µL?');
+  const spot10 = A.defRep(6, 10, 'spot'); spot10.colonies = 12; assert.strictEqual(A.repFlag(spot10).txt, 'ok');
+  const plate100 = A.defRep(6, 100, 'plate'); plate100.colonies = 120; assert.strictEqual(A.repFlag(plate100).txt, 'ok');
+  const empty = A.defRep(6, 100, 'spot'); assert.strictEqual(A.repFlag(empty).txt, '');
+  const both = A.defRep(6, 100, 'spot'); both.colonies = 100; assert.strictEqual(A.repFlag(both).txt, '> 30; spot at 100 µL?');
+  const tn = A.defRep(6, 100, 'spot'); tn.colonies = 5; tn.tntc = true; assert.strictEqual(A.repFlag(tn).txt, 'TNTC');
+});
+test('the spot-volume warning does not change the raw export flag or any titer', () => {
+  A.__setS({ name: 'x', date: '2026-12-01', factor: 10, window: A.defWindow(),
+    samples: [{ id: 's1', name: 'S1', reps: [A.defRep(5, 100, 'spot')] }] });
+  const r = A.__getS().samples[0].reps[0]; r.colonies = 12;
+  const raw = A.rawRows(); assert.strictEqual(raw[1][raw[0].indexOf('flag')], '');
+  assert.strictEqual(raw[1][raw[0].indexOf('cfu_per_ml')], 12 * 1e5 / 0.1);
+});
+
+
+// ── CAL-R1-15: deleting a sample or replicate can be undone ────────────────
+test('delSample / delRep keep the deleted item and Undo puts it back where it was', () => {
+  A.__setS(A.defState()); const s = A.__getS();
+  const a = A.APP.addSample(), b = A.APP.addSample();
+  s.samples[1].reps[0].colonies = 42;
+  A.APP.delSample(a.id);
+  assert.strictEqual(s.samples.length, 2);
+  assert.ok(A.__doc.getElementById('toast').innerHTML.includes('APP.undo()'), 'toast offers Undo');
+  A.APP.undo();
+  assert.strictEqual(s.samples.length, 3); assert.strictEqual(s.samples[1], a); assert.strictEqual(a.reps[0].colonies, 42);
+  A.APP.addRep(a.id); assert.strictEqual(a.reps.length, 2);
+  const r0 = a.reps[0]; A.APP.delRep(a.id, r0.id); assert.strictEqual(a.reps.length, 1);
+  A.APP.undo(); assert.strictEqual(a.reps.length, 2); assert.strictEqual(a.reps[0], r0);
+  A.APP.undo(); assert.strictEqual(a.reps.length, 2, 'a second Undo with nothing kept does nothing');
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

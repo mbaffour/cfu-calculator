@@ -9,8 +9,8 @@
 <style>
 :root{
   --bg:#f6f7f5; --surface:#ffffff; --surface2:#eef1ec; --border:#d7ddd3; --border2:#c3ccbd;
-  --text:#1e2620; --text2:#4c584f; --text3:#7a857c;
-  --accent:#2d5a3d; --accent2:#4a8c62; --accent-bg:#e4efe7;
+  --text:#1e2620; --text2:#4c584f; --text3:#5f6b62;
+  --accent:#2d5a3d; --accent2:#4a8c62; --accent-bg:#e4efe7; --on-accent:#ffffff; --accent-hv:#3d7a55;
   --warn:#9a6b00; --warn-bg:#fdf3dc; --danger:#a33a3a; --danger-bg:#fbe9e9;
   --mono:ui-monospace,'Cascadia Mono','SF Mono',Consolas,monospace;
   --sans:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
@@ -18,8 +18,8 @@
 @media (prefers-color-scheme: dark){
   :root{
     --bg:#161a17; --surface:#1e241f; --surface2:#262e28; --border:#37413a; --border2:#48544b;
-    --text:#e4e9e4; --text2:#a8b3aa; --text3:#79847b;
-    --accent:#6dbb8a; --accent2:#4a8c62; --accent-bg:#24352a;
+    --text:#e4e9e4; --text2:#a8b3aa; --text3:#8f9a91;
+    --accent:#6dbb8a; --accent2:#4a8c62; --accent-bg:#24352a; --on-accent:#10241a; --accent-hv:#8fd0a8;
     --warn:#d9a940; --warn-bg:#3a2f17; --danger:#d97a7a; --danger-bg:#3c2323;
   }
 }
@@ -40,12 +40,12 @@ input[type=number]{font-family:var(--mono);width:6.5em}
 input[type=date]{font-family:var(--mono)}
 .chips{display:flex;gap:0;border:1px solid var(--border2);border-radius:6px;overflow:hidden}
 .chip{font:inherit;font-size:.82rem;padding:5px 12px;background:var(--surface);color:var(--text2);border:none;cursor:pointer}
-.chip.on{background:var(--accent);color:#fff}
+.chip.on{background:var(--accent);color:var(--on-accent)}
 .btn{font:inherit;font-size:.85rem;padding:6px 14px;border:1px solid var(--border2);border-radius:6px;
   background:var(--surface);color:var(--text);cursor:pointer}
 .btn:hover{border-color:var(--accent2);color:var(--accent)}
-.btn.ac{background:var(--accent);border-color:var(--accent);color:#fff}
-.btn.ac:hover{background:var(--accent2);border-color:var(--accent2);color:#fff}
+.btn.ac{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.ac:hover{background:var(--accent-hv);border-color:var(--accent-hv);color:var(--on-accent)}
 .btn.dn{color:var(--danger)}
 .btn.dn:hover{border-color:var(--danger);background:var(--danger-bg)}
 .btn.sm{font-size:.78rem;padding:3px 9px}
@@ -85,6 +85,7 @@ tr.off td.cfu{text-decoration:line-through}
   background:var(--text);color:var(--bg);padding:8px 18px;border-radius:8px;font-size:.85rem;
   pointer-events:none;transition:all .25s}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+#toast.show.act{pointer-events:auto}
 footer{margin-top:40px;color:var(--text3);font-size:.78rem}
 footer a{color:var(--accent)}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
@@ -304,6 +305,9 @@ function parseFactor(raw){
 // to show.
 const FOLD_THRESHOLD=1000;
 const K_MAX=20, K_WARN=13;
+// A Spot replicate left at a full-plate volume (the default 100 µL) under-reports the
+// titer 10-20x; at or above this many µL a counted spot row is flagged.
+const SPOT_VOL_WARN=50;
 function parseDilution(raw,factor){
   const s=String(raw==null?'':raw).trim().replace(/\u2212/g,'-');
   if(s==='')return{error:'Enter a dilution'};
@@ -547,10 +551,16 @@ function repFlag(r){
   if(r.tntc)return{cls:'bad',txt:'TNTC'};
   if(r.colonies==null||!isFinite(r.colonies))return{cls:'',txt:''};
   const f=countFlag(r.colonies,r.mode), w=countWindow(r.mode);
-  if(f==='zero')return{cls:'warn',txt:'0 (counted)'};
-  if(f==='low')return{cls:'warn',txt:'< '+w[0]};
-  if(f==='high')return{cls:'warn',txt:'> '+w[1]};
-  return{cls:'ok',txt:'ok'};
+  let out;
+  if(f==='zero')out={cls:'warn',txt:'0 (counted)'};
+  else if(f==='low')out={cls:'warn',txt:'< '+w[0]};
+  else if(f==='high')out={cls:'warn',txt:'> '+w[1]};
+  else out={cls:'ok',txt:'ok'};
+  if(r.mode==='spot'&&r.volUl>=SPOT_VOL_WARN){
+    const sv='spot at '+r.volUl+' µL?';
+    out={cls:'warn',txt:out.cls==='ok'?sv:out.txt+'; '+sv};
+  }
+  return out;
 }
 
 // ── rendering ─────────────────────────────────────────────────────────
@@ -824,11 +834,15 @@ function toCsv(rows){ return rows.map(r=>r.map(csvCell).join(',')).join('\r\n');
 // The downloaded CSV starts with a UTF-8 byte-order mark so Excel on Windows reads
 // names like "ΔgpX µ-lysate" as UTF-8 instead of showing mojibake. (toCsv itself has none.)
 function csvFile(rows){ return '\uFEFF'+toCsv(rows); }
-function toast(msg){
+function toast(msg,undo){
   const t=document.getElementById('toast');
-  t.textContent=msg; t.classList.add('show');
-  clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),2200);
+  if(undo){ t.innerHTML=esc(msg)+' <button type="button" class="btn sm" onclick="APP.undo()">Undo</button>'; t.classList.add('act'); }
+  else{ t.textContent=msg; t.classList.remove('act'); }
+  t.classList.add('show');
+  clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),undo?8000:2200);
 }
+// The last deleted sample or replicate, kept so the toast's Undo can put it back.
+let _undo=null;
 
 // A new replicate inherits the previous one's dilution, volume and mode — in a
 // plating session those rarely change row to row — EXCEPT that changing the
@@ -881,14 +895,33 @@ window.APP={
              reps:[newRep(pr)]};
     S.samples.push(s); render(); return s;
   },
-  delSample(id){ S.samples=S.samples.filter(s=>s.id!==id); render(); },
+  delSample(id){
+    const i=S.samples.findIndex(s=>s.id===id); if(i<0)return;
+    const s=S.samples.splice(i,1)[0];
+    _undo={kind:'sample',index:i,item:s}; render(); toast('Deleted "'+s.name+'"',true);
+  },
+  undo(){
+    const u=_undo; _undo=null; if(!u)return;
+    if(u.kind==='sample')S.samples.splice(Math.min(u.index,S.samples.length),0,u.item);
+    else{
+      const s=sampleById(u.sid);
+      if(!s){ toast('Cannot undo: that sample is gone'); return; }
+      s.reps.splice(Math.min(u.index,s.reps.length),0,u.item);
+    }
+    render(); toast('Restored');
+  },
   sampleName(id,v){ const s=sampleById(id); if(s){ s.name=v||s.name; render(); } },
   addRep(id){
     const s=sampleById(id); if(!s)return;
     const last=s.reps[s.reps.length-1];
     s.reps.push(newRep(last)); render();
   },
-  delRep(sid,rid){ const s=sampleById(sid); if(s){ s.reps=s.reps.filter(r=>r.id!==rid); render(); } },
+  delRep(sid,rid){
+    const s=sampleById(sid); if(!s)return;
+    const i=s.reps.findIndex(r=>r.id===rid); if(i<0)return;
+    const r=s.reps.splice(i,1)[0];
+    _undo={kind:'rep',sid,index:i,item:r}; render(); toast('Deleted replicate '+(i+1)+' of "'+s.name+'"',true);
+  },
   // Quick-table edits target the sample's first replicate (created if missing).
   q(sid,key,v){
     const s=sampleById(sid); if(!s)return;
@@ -926,11 +959,17 @@ window.APP={
     const n=Math.max(0,Math.round(+v)||0);
     if(!S.window)S.window=defWindow();
     if(!S.window[kind])S.window[kind]=kind==='spot'?[3,30]:[30,300];
+    // an inverted window (min 300, max 200) flags every count as out of range
+    const w=S.window[kind].slice(); w[idx]=n;
+    if(w[0]>w[1]){
+      toast((kind==='spot'?'Spot':'Plate')+' range: the minimum ('+w[0]+') cannot be above the maximum ('+w[1]+') — change the '+(idx===0?'maximum':'minimum')+' first');
+      render(true); return;
+    }
     S.window[kind][idx]=n; render();
   },
   clearAll(){
     if(!confirm('Clear all samples and settings? This cannot be undone.'))return;
-    S=defState(); render(); toast('Cleared');
+    _undo=null; S=defState(); render(); toast('Cleared');
   },
   csvRaw(){ _dl(csvFile(rawRows()),baseName()+'-raw.csv','text/csv'); toast('✓ Raw CSV downloaded'); },
   csvSum(){ _dl(csvFile(sumRows()),baseName()+'-summary.csv','text/csv'); toast('✓ Summary CSV downloaded'); },
