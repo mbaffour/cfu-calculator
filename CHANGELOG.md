@@ -18,6 +18,11 @@ No formula, statistic, window, export column or saved data changes.
 - **Text typed into the next box is no longer overwritten (P2, introduced in
   1.3.1).** A key pressed before the held redraw had run could be wiped by it:
   typing 7 then 3 could store 3, with no message. (CAL-V2-01)
+- **A key pressed while the mouse button is down no longer drops the press (P3,
+  introduced in 1.3.1).** It redrew the page under the pointer, so "Add sample",
+  a mode chip or the Excl box could move away. A key now ends the wait for the
+  button only once the press is over a second old (a mouse-up that never came).
+  (CAL-R3-01)
 - **Undo survives a later message (P3).** If pressing Undo also committed a
   refused entry, the message replaced the button and the row could not be
   restored. The message now appears on its own line above Undo. Only the button,
